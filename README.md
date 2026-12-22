@@ -454,7 +454,7 @@ wechatlink --help                                           # 查看完整命令
 | `WECOM_CORP_ID` / `WECOM_CORP_SECRET` | — | B (WeCom) | 企业微信自建应用 `corpid` 与 `corpsecret`（全程脱敏） |
 | `WECOM_AGENT_ID` / `WECOM_TO_USER` | — | B (WeCom) | 企业微信自建应用数字 `agentid` 与接收成员（如 `alice\|bob`） |
 
-深入文档：[主人门禁 Owner Gate](docs/owner-gate.md) · [Agent 适配器与 HTTP 网关](docs/adapters.md) · [架构设计](docs/architecture.md) · [协议说明](docs/protocol-notes.md) · [Provider 扩展](docs/providers.md) · [故障排查](docs/troubleshooting.md) · [安全策略](SECURITY.md) · [发布清单](PUBLISH.md)
+深入文档：[主人门禁 Owner Gate](docs/owner-gate.md) · [秒回警报 Alarm Watcher（VPS 体验优化）](docs/alarm-watcher.md) · [Agent 适配器与 HTTP 网关](docs/adapters.md) · [架构设计](docs/architecture.md) · [协议说明](docs/protocol-notes.md) · [Provider 扩展](docs/providers.md) · [故障排查](docs/troubleshooting.md) · [安全策略](SECURITY.md) · [发布清单](PUBLISH.md)
 
 ---
 
