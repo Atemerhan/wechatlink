@@ -1,7 +1,6 @@
 # Publish Checklist (`wechatlink` — WeChatLink)
 
-> **Current Status: NOT PUBLISHED YET**
-> No GitHub repository has been created, no code has been pushed to any remote, and no package has been published to npm. Nothing will be published without your explicit review and execution of the steps below.
+> **Current Status: PUBLISHED on GitHub (2026-12-22)** — https://github.com/Atemerhan/wechatlink (public, topics set, CI enabled). npm package not yet published.
 
 ---
 
