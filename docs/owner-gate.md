@@ -3,7 +3,7 @@
 **在联系人中显式确认主人身份 → 陌生人来信先向主人汇报 → 等主人下达指令（回一次 / 有限次 / 永久畅聊 / 静音 / 拉黑 / 指定内容代回）后再执行下一步，全程受防炸 Token 预算保护。**
 
 > **诚实测试状态（Honest Verification Status）**
-> - **已完成离线验证（34/34 Mock-Tested Offline）**：Owner Gate 策略层（`src/owner-gate.js`）、`0600` 本地持久化（`policy.json`）、脱敏审计（`audit.log`）、中英文主人指令解析、防炸 Token 预算/限流、以及 ESM 库 / CLI / MCP stdio / HTTP Gateway / `--owner-gate` 适配器集成均已通过完整离线单元与集成测试套件验证（`npm test`，34/34）。
+> - **已完成离线验证（39/39 Mock-Tested Offline）**：Owner Gate 策略层（`src/owner-gate.js`）、`0600` 本地持久化（`policy.json`）、脱敏审计（`audit.log`）、中英文主人指令解析、防炸 Token 预算/限流、事件链唤醒/防洪限流逻辑，以及 ESM 库 / CLI / MCP stdio / HTTP Gateway / `--owner-gate` 适配器集成均已通过完整离线单元与集成测试套件验证（`npm test`，39/39）。
 > - **备用号默认推荐流程实机运行中（Live on Maintainer's Spare Account）**：维护者自用的独立备用微信号已按下方「**默认推荐流程**」实机运行（每分钟巡检轮询、主人自己的消息自动回复、陌生人来信在微信内向主人汇报请示审批）——**仍不宣称**面向陌生人的无人值守生产级全自动回复（unattended production full auto-reply to strangers is still **not** claimed）。
 > - **通道无关与合规边界**：Owner Gate 是纯策略层（`contactId` 仅为字符串标识），可通用挂载在模块 A（iLink 机器人通道）、模块 B（`forward` 审批队列 / 官方企业微信 `wecom`）或运维者自选的入站消息通道之上；本库自身**绝不**涉及任何个人微信号密码登录、私有协议模拟、客户端 Hook 或 UI 自动化。
 

@@ -1,6 +1,6 @@
 # WeChatLink — WeChat for Agents
 
-**给 Agent 用的微信 | 零运行时依赖（Zero Runtime Deps）· Node.js >= 20 · 27 MCP Tools · 34/34 Offline Tests**
+**给 Agent 用的微信 | 零运行时依赖（Zero Runtime Deps）· Node.js >= 20 · 27 MCP Tools · 39/39 Offline Tests**
 
 将微信机器人对话与主人门禁安全助手合二为一的纯原生 Node.js 桥接层（Unified A + B）：
 - **A — 微信内直接与 Agent 对话（Bot Channel）**：通过腾讯 **iLink / ClawBot** 微信扫码绑定专属**机器人联系人**（无密码），在微信聊天窗口内随时与你的 AI Agent 收发消息。
@@ -23,17 +23,18 @@ node src/cli.js init
 
 | 接入方式 | 支持宿主 / 适用场景 | 快速跳转 | 当前验证状态 |
 | --- | --- | --- | --- |
-| **MCP stdio**（27 个工具） | **Claude Code** · **Codex** · **Antigravity** · **Grok Build** · **DeepSeek Harness (`dsh`)** | [MCP 配置](#1-claude-code) | MCP 协议离线已测（34/34）· 第三方宿主未实机联调 |
+| **MCP stdio**（27 个工具） | **Claude Code** · **Codex** · **Antigravity** · **Grok Build** · **DeepSeek Harness (`dsh`)** | [MCP 配置](#1-claude-code) | MCP 协议离线已测（39/39）· 第三方宿主未实机联调 |
 | **HTTP Gateway / Webhook** | **Muse**（API Connector）· **Grok Bot (cloud)** · 任意远程/云端 Agent | [Gateway](#6-muse-与云端-grok-bot) · [Webhook](#9-webhook-适配器) | Gateway/Webhook 离线已测 · 云端托管平台未实机验证 |
-| **CLI & Owner Gate 命令行** | 终端扫码、收件箱/草稿审批、官方企微发送、主人配对与门禁汇报审批 | [CLI](#7-cli-基础用法) · [Owner Gate](#11-owner-gate-主人门禁流程) | `init` 扫码收发已实机验证 · Owner Gate 离线 34/34 + 备用号默认门禁流程实机运行中 |
-| **Node.js ESM 库 API** | 在 Node.js `>= 20` / TypeScript（含 `.d.ts`）中直接 `import { createBridge }` | [库 API 示例](#8-nodejs-库-api) | 全接口离线测试 34/34 通过 |
+| **CLI & Owner Gate 命令行** | 终端扫码、收件箱/草稿审批、官方企微发送、主人配对与门禁汇报审批 | [CLI](#7-cli-基础用法) · [Owner Gate](#11-owner-gate-主人门禁流程) | `init` 扫码收发已实机验证 · Owner Gate 离线 39/39 + 备用号默认门禁流程实机运行中 |
+| **Node.js ESM 库 API** | 在 Node.js `>= 20` / TypeScript（含 `.d.ts`）中直接 `import { createBridge }` | [库 API 示例](#8-nodejs-库-api) | 全接口离线测试 39/39 通过 |
 | **Webhook / Shell 适配器** | **Webhook**（POST 任意 HTTP 服务）· **Shell `exec`**（对接 Python/任意脚本） | [Webhook](#9-webhook-适配器) · [Shell](#10-shell-命令适配器) | `exec` 已配合真实微信 iLink 实机验证 · `webhook` 离线已测 |
+| **VPS 事件链秒级唤醒套件** | Mode B 常驻宿主（`wx events watch` → 脱敏 `state.json` → 5 秒零 Token 轮询唤醒 + 磁盘告警） | [VPS 事件链唤醒](#12-vps-事件链秒级唤醒与防洪磁盘守护) | 实测唤醒约 1 秒、正式回复约 1 分钟；纯逻辑与轮询离线已测（39/39） |
 
 > **实机与测试状态（Honest Verification Status — 2026-12-22）**
-> - **iLink 真实扫码收发已验证**：模块 A 真实腾讯 iLink 微信扫码登录（`loginStart` / `loginPoll`）、入站文本拉取（`pollMessages`）与出站文本回复（`sendTextReply`，经 `exec` 适配器）已于 **2026-12-22** 实机验证通过。
-> - **Owner Gate 策略层离线测试 34/34**：Owner Gate 门禁策略层与全库单元/集成测试套件共 **34/34** 离线通过（`npm test`）。
-> - **备用号默认门禁流程实机运行中（Spare-Account Default Flow Running Live）**：维护者自用的独立备用号现已按「[**默认推荐流程**](#默认推荐流程--default-recommended-flow)」实机运行（每分钟巡检轮询、主人自己的消息自动回复、陌生人来信在微信内向主人汇报请示审批）——**仍不宣称**面向陌生人的无人值守生产级全自动回复（unattended production full auto-reply to strangers is still **not** claimed）。
-> - **尚未实机验证项**：富媒体消息（图片/语音/文件）、正在输入状态（typing indicators）、企业微信（WeCom）真实线上接口，以及第三方 AI Agent 宿主的原生实机联调目前仅通过离线 Mock 验证。
+> - **iLink 真实扫码文本收发已验证（图片暂不支持）**：模块 A 真实腾讯 iLink 微信扫码登录（`loginStart` / `loginPoll`）、入站文本拉取（`pollMessages`）与出站文本回复（`sendTextReply`，经 `exec` 适配器）已于 **2026-12-22** 实机验证通过。2026-12-22 实测确认：**小号主线（Mode B daemon）文字与图片均能收能发**；**iLink / ClawBot 机器人备用线目前只能收发文字，图片看不了也发不了**（本库已在入站归一化中透传非文本项原始元数据 `non_text_items`，但上游 iLink 图片下载/解密规范与出站媒体上传/构造协议在仓库内无实机协议证据，出站仅构造纯文本，详见 [docs/protocol-notes.md](docs/protocol-notes.md#16-media--image-support-status--layer-breakdown-2026-12-22-audit)）。
+> - **全仓离线测试 39/39**：模块 A/B 核心、Owner Gate 门禁策略层、iLink 非文本元数据透传，以及事件链 watcher 防洪/限流/磁盘守卫/5 秒轮询纯逻辑共 **39/39** 离线通过（`npm test`）。
+> - **备用号默认门禁流程 + 事件链唤醒实机运行中（Spare-Account Default Flow & Event-Chain Wake Running Live）**：维护者自用的独立备用号现已按「[**默认推荐流程**](#默认推荐流程--default-recommended-flow)」配合「[**事件链唤醒**](#12-vps-事件链秒级唤醒与防洪磁盘守护)」实机运行（实测唤醒约 1 秒、Agent 正式回复约 1 分钟；主人自己的消息优先立即唤醒并自动回复，陌生人来信限流聚合后在微信内向主人汇报请示审批，**不发自动确认 ack**）——**仍不宣称**面向陌生人的无人值守生产级全自动回复（unattended production full auto-reply to strangers is still **not** claimed）。
+> - **尚未实机验证项**：模块 A（iLink 机器人通道）富媒体收发与正在输入状态（typing indicators）、企业微信（WeCom）真实线上接口，以及第三方 AI Agent 宿主的原生实机联调目前仅通过离线 Mock 验证。
 
 > **安全边界声明（必读 / Safety Boundaries）**
 > - **绝不碰微信密码**：模块 A 全程仅使用微信扫码确认，**绝不**索取、存储或传输微信密码与短信验证码；机器人通道仅限你扫码绑定的专属**机器人联系人**会话（机器人通道 ≠ 个人微信号控制）。
@@ -300,6 +301,35 @@ node src/cli.js policy set --contact <contact_id> --mode muted
 node src/cli.js policy budgets --daily-replies 20 --daily-tokens 8000 --min-interval-ms 3000
 ```
 
+### 12. VPS 事件链秒级唤醒与防洪磁盘守护
+
+当模式 B 常驻 daemon 跑在 VPS / NAS、而 AI Agent 在另一处按需执行时，无需每分钟盲轮询（更**不要**发「收到」自动确认 ack——已实测否决）。复制即用的实测事件链方案（实测唤醒约 **1 秒**、正式回复约 **1 分钟**，空闲 **0 Token 消耗**）：
+
+```bash
+# 1) VPS 端（与 daemon 同机）：流式监听 wx events watch，原子写只含时间戳/计数的脱敏 state.json
+#    内置防洪（单会话 >30 条/分钟标记 flooded 停更状态；全局写 <=1 次/秒、陌生人写 <=1 次/60 秒）
+OWNER_WXID="<YOUR_OWNER_WXID>" \
+WX_BIN="/root/agent-wechat/bin/wx" \
+WX_DATA_DIR="/root/agent-wechat/data" \
+WX_ACCOUNT="default" \
+STATE_FILE="/var/lib/wechat-alarm/public/<RANDOM_SECRET_PATH>/state.json" \
+python3 examples/alarm-watcher.py --init-state
+
+# 2) VPS 端（建议配 systemd timer 每 10 分钟跑一次）：数据 >2GB 或磁盘 >85% 时限频微信告警主人
+OWNER_WXID="<YOUR_OWNER_WXID>" \
+WX_DATA_DIR="/root/agent-wechat/data" \
+python3 examples/disk-guard.py
+
+# 3) Agent 端：每 5 秒轻量读 state.json（支持 HTTPS + sslip.io 无域名主机名 + ETag 304）
+#    主人消息立即唤醒；陌生人聚合唤醒 <=1 次/10 分钟（全程走 report-first，绝不自动回复陌生人）
+STATE_URL="https://203-0-113-10.sslip.io/state/<RANDOM_SECRET_PATH>/state.json" \
+STATE_POLL_INTERVAL_SEC=5 \
+STRANGER_WAKE_INTERVAL_SEC=600 \
+node examples/state-poller.mjs -- python3 ./my_agent_patrol.py
+```
+
+完整 systemd 单元（含 `Environment=HOME=/root` 避坑说明，见 [examples/systemd/](examples/systemd/)）、7 段延迟预算拆解、防洪水限流表与 HTTPS 安全边界详见 [docs/alarm-watcher.md](docs/alarm-watcher.md)。
+
 ### MCP 暴露的工具清单（共 27 个）
 
 - **模块 A（iLink 机器人通道，7 个）**：`login_start`、`login_poll`、`poll_messages`、`send_text_reply`、`status`、`logout`、`doctor`
@@ -371,7 +401,7 @@ flowchart LR
   - **有限次 / 限时**：`批准5次` / `approve 5 times`（设为 `limited`，按 `recordReply` 实际回复扣减，耗尽或过 `until` 时间自动退回 `report-first`）；
   - **永久畅聊与免打扰**：`畅聊` / `可以放心和他畅聊` / `free-chat`、`静音` / `mute`、`拉黑` / `block`。
 - **防提示词注入与防炸 Token 熔断**：非主人消息文本在代码控制流上**绝不进入指令解析器**（陌生人发 `畅聊` 无法提权）；即使是 `free-chat` 联系人也强制受**单人每日回复上限、单人每日字符/Token 预算（`tokens ≈ chars`）、全局每日上限、最小回复间隔与最大回复长度**保护，超限立即暂停（`reason: "cap-exceeded"`）并汇报主人，跨自然日自动重置。
-- **当前状态**：Owner Gate 策略层与 CLI / MCP / HTTP Gateway / `--owner-gate` 适配器均已正式交付并通过 **34/34** 离线测试；维护者自用的独立备用号已按上述默认推荐流程实机运行（每分钟巡检轮询、主人消息自动回复、陌生人来信在微信内向主人汇报请示审批；**仍不宣称**面向陌生人的无人值守生产级全自动回复）。
+- **当前状态**：Owner Gate 策略层与 CLI / MCP / HTTP Gateway / `--owner-gate` 适配器均已正式交付并通过 **39/39** 离线测试；维护者自用的独立备用号已按上述默认推荐流程配合事件链唤醒实机运行（主人消息优先立即唤醒并自动回复、陌生人来信限流聚合后在微信内向主人汇报请示审批；**仍不宣称**面向陌生人的无人值守生产级全自动回复）。
 
 ---
 
@@ -470,15 +500,15 @@ wechatlink --help                                           # 查看完整命令
 不能。`getCopyReady` 与 `sendApprovedDraft` 均强制校验审批状态，未审批草稿立即返回 `APPROVAL_REQUIRED`（HTTP Gateway 返回 `403`），不会发出任何外部请求。
 
 **Q4：运行 `npm test` 会连接真实的腾讯、企业微信或第三方 Agent 服务器吗？**
-绝不。`npm test`（当前 **34/34** 用例）100% 基于本地 `127.0.0.1` 临时端口 Mock 服务与临时目录离线运行。
+绝不。`npm test`（当前 **39/39** 用例）100% 基于本地 `127.0.0.1` 临时端口 Mock 服务与临时目录离线运行。
 
 ---
 
 ## 路线图（Roadmap）
 
-- [x] 模块 A：Tencent iLink / ClawBot 扫码登录、游标持久化、防重发重试、限流与白名单、`init` 回声自检、`doctor` 诊断（2026-12-22 已实机验证文本收发）
+- [x] 模块 A：Tencent iLink / ClawBot 扫码登录、游标持久化、防重发重试、限流与白名单、`init` 回声自检、`doctor` 诊断（2026-12-22 已实机验证文本收发；非文本入站项支持 `non_text_items` 原始元数据透传）
 - [x] 模块 B：统一 Provider 接口、`forward` 收件箱/草稿/人工审批/复制即用队列、官方企业微信（WeCom）审批后发送、`0600` 脱敏审计日志
-- [x] Owner Gate 主人门禁与防炸 Token 策略层：短效单次配对码、陌生人 `report-first` 汇报、中英文主人指令（批准一次 / 有限 N 次 / 永久畅聊 / 静音 / 拉黑 / 指定回复）、每日预算熔断（34/34 离线测试通过；维护者自用备用号已按默认推荐流程实机运行：每分钟巡检轮询、主人消息自动回复、陌生人来信微信汇报审批）
+- [x] Owner Gate 主人门禁与防炸 Token 策略层 + Mode B 事件链唤醒/防洪磁盘守护套件：短效单次配对码、陌生人 `report-first` 汇报、中英文主人指令、每日预算熔断、事件链 `state.json` 秒级唤醒与 `>2GB`/`>85%` 磁盘告警（39/39 离线测试通过；维护者自用备用号已实机运行）
 - [x] 全栈接口：27 工具 MCP stdio Server、Bearer HTTP Gateway、Webhook Adapter、Shell-Command Adapter 与完整 TypeScript 类型声明
 - [ ] 一键 Docker 部署封装（`Dockerfile` / Compose，面向自选低价 VPS 或 NAS 的模式 B 常驻守护进程；模式 A 无需 VPS）
 - [ ] DeepSeek Harness (`dsh`) 原生插件形态适配探索
@@ -490,7 +520,7 @@ wechatlink --help                                           # 查看完整命令
 
 ## 已知限制（Limitations）
 
-- **仅支持纯文本回复**：模块 A 真实微信扫码登录与纯文本收发已于 2026-12-22 实机验证；非文本入站消息（图片、语音等）归一化为 `text: null` 并保留 `item_types`，富媒体收发与正在输入状态（typing indicators）尚未支持/未实机验证。
+- **模块 A（iLink / ClawBot 备用线）仅支持纯文本对话，不支持收看可读图片与发图**：模块 A 真实微信扫码登录与纯文本收发已于 2026-12-22 实机验证；2026-12-22 实测确认小号主线（Mode B daemon）图片能收能发，但 **iLink / ClawBot 机器人备用线目前只能文字、图片看不了也发不了**。本库现已在入站归一化中将非文本项置为 `text: null` 并保留 `item_types` 与原始元数据 `non_text_items` 供上层排障，但仓库内无上游 iLink 图片 CDN 下载/解密规范与媒体上传/出站 `image_item` 协议证据，因此不支持发图或解析可读图片（详见 [docs/protocol-notes.md](docs/protocol-notes.md#16-media--image-support-status--layer-breakdown-2026-12-22-audit)）；正在输入状态（typing indicators）亦未支持。
 - **个人微信最后一步需手动发送**：`forward` 模式下生成的回复不会自动发往个人好友或普通微信群，需手动复制粘贴发送；维护者自用的备用号目前已按默认推荐流程实机运行（每分钟巡检轮询、主人自己的消息自动回复、陌生人来信在微信内向主人汇报请示审批），仍**不宣称**面向陌生人的无人值守生产级全自动回复。
 - **上游协议与单机存储约束**：iLink / ClawBot 接口由上游服务决定，未来可能调整（见 [docs/protocol-notes.md](docs/protocol-notes.md)）；`state.json`、`queue.json` 与 `policy.json` 面向单机进程设计，不适用于共享网络文件系统高并发写入。
 
@@ -515,10 +545,10 @@ wechatlink --help                                           # 查看完整命令
 2. **Module B — Owner Gate Personal-Account Assistant Layer, Draft Approval & Official WeCom**:
    - **Owner Gate (`src/owner-gate.js`, shipped — Default Recommended Flow)**: A transport-agnostic policy and anti-token-burn layer sitting in front of whatever transport the operator chooses. In the **default recommended flow**, when someone else messages the agent's WeChat account, the agent never replies directly — it first reports to the owner inside WeChat (sender, original text, suggested reply) and executes the owner's in-WeChat command (`approve once`, `approve N times` / `limited`, `free-chat`, `mute`, `block`, or `reply: <text>`), while the owner's own messages can have auto-reply enabled. Features single-use short-expiry pairing codes (`owner pair` / `owner verify`, never guessing owner from display names), prompt-injection isolation for non-owner text, and per-contact/global daily reply & char/token caps persisted in `0600` `policy.json` + redacted `audit.log`.
    - **Safe `forward` Draft Queue & Official `wecom`**: Zero password login, zero protocol impersonation, zero DLL/Hook injection, and zero UI/OCR automation claims in this library. `forward` produces human-approved **copy-ready text** for manual paste-and-send in WeChat; `wecom` sends via official Enterprise WeChat webhook/app APIs strictly gated behind `APPROVAL_REQUIRED`.
-3. **Ways to Connect & Honest Verification Status (`34/34` Offline Tests Passing)**:
-   - **iLink Live QR Inbound + Reply Verified (2026-12-22)**: Real Tencent iLink QR login (`loginStart` / `loginPoll`), inbound text polling (`pollMessages`), and outbound text reply (`sendTextReply` via `wechatlink exec`) verified end-to-end on real WeChat.
-   - **Owner Gate & Full Offline Suite (`34/34`)**: Owner Gate policy layer and all CLI, 27 MCP tools, HTTP Gateway, and `--owner-gate` adapter surfaces pass **34/34** offline mock tests (`npm test`).
-   - **Spare-Account Default Flow (Running Live)**: The maintainer's own spare account already runs this exact **Default Recommended Flow** live (per-minute patrol/polling, owner's own messages auto-replied, strangers escalated to the owner inside WeChat for approval) — unattended production full auto-reply to strangers is still **not** claimed.
+3. **Ways to Connect & Honest Verification Status (`39/39` Offline Tests Passing)**:
+   - **iLink Live QR Text Verified; Bot-Channel Images Unsupported (2026-12-22)**: Real Tencent iLink QR login (`loginStart` / `loginPoll`), inbound text polling (`pollMessages`), and outbound text reply (`sendTextReply` via `wechatlink exec`) are live-verified on real WeChat. Live testing on 2026-12-22 confirmed that while the Mode B spare-account daemon main line can both receive and send images, the **iLink / ClawBot bot channel currently supports text only** (cannot view readable inbound images or send outbound images; `normalizeInboundMessages` passes raw non-text item metadata in `non_text_items`, while upstream iLink media download/decryption and upload protocols lack verified specifications).
+   - **Owner Gate, Event-Chain Watcher & Full Offline Suite (`39/39`)**: Owner Gate policy layer, iLink non-text metadata passthrough, event-chain watcher anti-flood/rate-limit/disk-guard logic, and all CLI, 27 MCP tools, HTTP Gateway, and `--owner-gate` adapter surfaces pass **39/39** offline tests (`npm test`).
+   - **Spare-Account Default Flow + Event-Chain Wake (Running Live)**: The maintainer's own spare account runs the **Default Recommended Flow** paired with the Mode B event-chain wake kit (`examples/alarm-watcher.py` + `examples/state-poller.mjs` + `examples/disk-guard.py`, ~1s wake / ~1min full reply, zero auto-ack; see [docs/alarm-watcher.md](docs/alarm-watcher.md)) — unattended production full auto-reply to strangers is still **not** claimed.
    - **Host & Surface Coverage**: Copy-paste setups included above for **Claude Code**, **Codex**, **Antigravity**, **Grok Build**, and **DeepSeek Harness (`dsh`)** via MCP stdio; **Muse** and **cloud Grok Bot** via Bearer HTTP Gateway / Webhook; plus CLI, Node.js ESM API (`.d.ts`), Webhook adapter, and Shell (`exec`) adapter. Media attachments, typing indicators, live WeCom endpoints, and third-party agent-host native E2E remain offline mock-tested only.
 4. **What If I Don't Have a VPS?**:
    - **Mode A (iLink / ClawBot)** is **HTTPS only** — runs on any computer or cloud agent host with **no VPS needed** (one-command quickstart `node src/cli.js init` on a laptop is enough; cloud agents connect via HTTP Gateway / Webhook).

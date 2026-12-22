@@ -137,6 +137,7 @@ node src/cli.js webhook \
     "received_at": "2026-12-22T09:50:00.000Z"
   }
   ```
+  *(When an inbound iLink message contains non-text entries, `item_types` and raw `non_text_items` metadata are also included; pure-text messages keep the exact 5-key shape above.)*
 - **Expected Webhook Response**:
   - Return `{ "text": "这是你的待办列表..." }` **or** `{ "reply": "这是你的待办列表..." }` (both keys are accepted).
   - Return HTTP `204`, an empty body, `{}` or `{ "text": "" }` when no reply should be sent (`handleMessage` resolves to `null`).
@@ -178,10 +179,11 @@ node src/cli.js exec -- python3 /path/to/handler.py --model local
 
 ### Child Process Inputs & Outputs
 
-- **`stdin`**: Single-line JSON `{ id, from_user_id, text, context_token, received_at }\n`.
+- **`stdin`**: Single-line JSON `{ id, from_user_id, text, context_token, received_at }\n` (plus `item_types` and `non_text_items` when non-text items are present).
 - **Environment variables**:
   - `WECHATLINK_MESSAGE_TEXT`: Inbound plain text (or `""` for non-text items).
   - `WECHATLINK_FROM_USER_ID`: Sender ID (`from_user_id`).
   - `WECHATLINK_MESSAGE_ID`: Message ID string (if present).
+  - `WECHATLINK_ITEM_TYPES`: Comma-separated `item_list` type IDs (e.g. `"1"` or `"1,2"`).
 - **`stdout`**: Trimmed UTF-8 text is sent back as the WeChat bot reply. Empty/whitespace-only `stdout` sends nothing (`null`).
 - **Exit code**: Exit `0` on success; non-zero exit codes raise structured `BridgeError('COMMAND_ERROR')`.

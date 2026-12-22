@@ -1,0 +1,19 @@
+[Unit]
+Description=WeChatLink Mode B Disk & Attachment Storage Guard (>2GB or >85%% alert)
+After=network-online.target
+
+[Service]
+Type=oneshot
+# IMPORTANT: systemd services do not set HOME by default; keep HOME explicit for daemon CLI.
+Environment=HOME=/root
+Environment=OWNER_WXID=<YOUR_OWNER_WXID>
+Environment=WX_BIN=/root/agent-wechat/bin/wx
+Environment=WX_DATA_DIR=/root/agent-wechat/data
+Environment=WX_ACCOUNT=default
+Environment=MAX_DATA_GB=2.0
+Environment=MAX_DISK_PERCENT=85.0
+Environment=ALERT_COOLDOWN_SEC=3600
+# Optional: set a dedicated media cache subdirectory + retention days (>0) to auto-clean old media
+# Environment=MEDIA_CLEANUP_DIR=/root/agent-wechat/data/media-cache
+# Environment=MEDIA_RETENTION_DAYS=14
+ExecStart=/usr/bin/python3 /root/agent-wechat/disk-guard.py

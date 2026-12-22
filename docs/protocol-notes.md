@@ -55,7 +55,7 @@ Subsequent bot-channel `POST` calls include:
   ```
 - **Response Handling**:
   - `get_updates_buf`: New opaque cursor persisted to `state.json`.
-  - `msgs`: Array of message objects. `wechatlink` keeps only inbound user messages (`message_type === 1`), filters out bot-authored messages (`message_type === 2`), applies optional `WECHATLINK_ALLOWLIST` (or `WECHAT_BRIDGE_ALLOWLIST`), extracts text items (`item_list` entries with `type === 1`), and preserves `context_token`.
+  - `msgs`: Array of message objects. `wechatlink` keeps only inbound user messages (`message_type === 1`), filters out bot-authored messages (`message_type === 2`), applies optional `WECHATLINK_ALLOWLIST` (or `WECHAT_BRIDGE_ALLOWLIST`), extracts text items (`item_list` entries with `type === 1`, setting `text: null` when no text item is present), preserves raw non-text `item_list` entries (`type !== 1`) in `non_text_items` alongside `item_types`, and preserves `context_token`.
   - `errcode === -14` (or `ret === -14`): Indicates bot session expiration; surfaces structured `BridgeError('SESSION_EXPIRED')`.
 
 ### 1.5 Send Bot Text Reply (Reply-Only)
@@ -85,6 +85,15 @@ Subsequent bot-channel `POST` calls include:
     }
   }
   ```
+
+### 1.6 Media / Image Support Status & Layer Breakdown (2026-12-22 Audit)
+- **Live Observation (2026-12-22)**: On the maintainer's personal spare-account Mode B daemon main line, images can be both received and sent. On the Module A **iLink / ClawBot bot channel (`bot_type=3`)**, only plain-text messages currently work live; inbound images cannot be viewed as readable media and outbound images cannot be sent.
+- **Where Each Direction Breaks & Evidence Level**:
+  1. **Inbound Images (`POST /ilink/bot/getupdates`)**:
+     - *Client normalization layer (`src/index.js`, `src/adapters.js`) — **Fixed (Metadata Passthrough, Unit-Tested Offline)***: Previously, `normalizeInboundMessages()` recorded `item_types` (e.g. `[2]`) and set `text: null`, discarding the raw non-text item object. It now preserves defensive clones of all `type !== 1` items in `non_text_items` (and forwards `item_types` + `non_text_items` through webhook/command adapters when non-text items exist, without altering pure-text message payloads).
+     - *Upstream media download / decryption protocol — **Unknown / No Live Protocol Evidence in Repo***: The synthetic `{ type: 2, image_item: { ... } }` payloads in `test/bridge.test.js` are **offline unit-test mocks only**, not live Tencent iLink captures. No verified specification exists in this repository for iLink's real `image_item` field schema, CDN download URL/token exchange, or media decryption parameters. Upper layers can inspect `non_text_items` for diagnostics/experimentation, but readable image download is **not** claimed.
+  2. **Outbound Images (`POST /ilink/bot/sendmessage`)**:
+     - *Client send constructor & upstream upload protocol — **Not Implemented (Insufficient Protocol Evidence)***: `sendTextReply()` only constructs `type: 1` (`text_item`). Neither an official/documented iLink bot media upload endpoint nor a verified outbound `image_item` request schema (or confirmation that `bot_type=3` permits image replies upstream) is available in this repository, so outbound image sending is intentionally not fabricated or claimed.
 
 ---
 

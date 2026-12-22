@@ -91,6 +91,11 @@ export interface BridgeStatus {
   allowlist: string[];
 }
 
+export interface NonTextInboundItem {
+  type?: number | string;
+  [key: string]: unknown;
+}
+
 export interface NormalizedInboundMessage {
   message_id: string | number | null;
   from_user_id: string;
@@ -100,6 +105,7 @@ export interface NormalizedInboundMessage {
   context_token: string | null;
   text: string | null;
   item_types: Array<number | string>;
+  non_text_items?: NonTextInboundItem[];
 }
 
 export function normalizeInboundMessages(

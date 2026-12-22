@@ -12,11 +12,13 @@ import {
   AUDIT_FILENAME,
   BridgeError,
   QUEUE_FILENAME,
+  buildAdapterMessagePayload,
   createBridge,
   createCommandAdapter,
   createProviderRegistry,
   createWebhookAdapter,
   login_start,
+  normalizeInboundMessages,
   parseAllowlist,
   resolveDataDir,
   runCommandOnce,
@@ -260,6 +262,7 @@ describe('WeChatLink / wechatlink (offline mock suite — Module A + Module B + 
       context_token: 'ctx_tok_102',
       text: null,
       item_types: [2],
+      non_text_items: [{ type: 2, image_item: { url: 'mock' } }],
     });
 
     const secondBatch = await bridge.pollMessages();
@@ -2151,5 +2154,117 @@ describe('WeChatLink / wechatlink (offline mock suite — Module A + Module B + 
     } finally {
       await fs.rm(tempDir2, { recursive: true, force: true });
     }
+  });
+
+  it('22. iLink non-text inbound item metadata passthrough preserves raw items without breaking pure-text shape or adapters', async () => {
+    const rawImageItem = {
+      type: 2,
+      image_item: {
+        media_id: 'mock_media_01',
+        encrypt_query_param: 'mock_enc_param',
+        hd_size: 40960,
+      },
+    };
+    const rawVoiceItem = {
+      type: 3,
+      voice_item: {
+        duration_ms: 4200,
+        format: 'silk',
+      },
+    };
+
+    const normalized = normalizeInboundMessages([
+      // 1) Pure text: must NOT carry `non_text_items` property so existing text callers stay identical
+      {
+        message_id: 'm_text_only',
+        from_user_id: 'wxid_sender_a',
+        to_user_id: 'ilink_bot_mock_01',
+        create_time_ms: 1710000500000,
+        message_type: 1,
+        context_token: 'ctx_text_only',
+        item_list: [{ type: 1, text_item: { text: '纯文本消息' } }],
+      },
+      // 2) Pure image: text is null, item_types is [2], non_text_items preserves raw fields
+      {
+        message_id: 'm_image_only',
+        from_user_id: 'wxid_sender_a',
+        to_user_id: 'ilink_bot_mock_01',
+        create_time_ms: 1710000501000,
+        message_type: 1,
+        context_token: 'ctx_image_only',
+        item_list: [rawImageItem],
+      },
+      // 3) Mixed text + non-text items: joins text parts AND keeps non_text_items
+      {
+        message_id: 'm_mixed',
+        from_user_id: 'wxid_sender_a',
+        to_user_id: 'ilink_bot_mock_01',
+        create_time_ms: 1710000502000,
+        message_type: 1,
+        context_token: 'ctx_mixed',
+        item_list: [
+          { type: 1, text_item: { text: '附带说明' } },
+          rawImageItem,
+          rawVoiceItem,
+        ],
+      },
+    ]);
+
+    assert.equal(normalized.length, 3);
+    assert.equal('non_text_items' in normalized[0], false);
+    assert.equal(normalized[0].text, '纯文本消息');
+    assert.deepEqual(normalized[0].item_types, [1]);
+
+    assert.equal(normalized[1].text, null);
+    assert.deepEqual(normalized[1].item_types, [2]);
+    assert.deepEqual(normalized[1].non_text_items, [rawImageItem]);
+
+    // Defensive clone verification: mutating returned metadata does not mutate original input
+    normalized[1].non_text_items[0].image_item.media_id = 'mutated';
+    assert.equal(rawImageItem.image_item.media_id, 'mock_media_01');
+
+    assert.equal(normalized[2].text, '附带说明');
+    assert.deepEqual(normalized[2].item_types, [1, 2, 3]);
+    assert.deepEqual(normalized[2].non_text_items, [rawImageItem, rawVoiceItem]);
+
+    // Adapter payload passthrough: pure-text keeps exact 5 keys; non-text includes item_types + non_text_items
+    const pureTextAdapterPayload = buildAdapterMessagePayload(normalized[0]);
+    assert.deepEqual(Object.keys(pureTextAdapterPayload).sort(), [
+      'context_token',
+      'from_user_id',
+      'id',
+      'received_at',
+      'text',
+    ]);
+
+    const mixedAdapterPayload = buildAdapterMessagePayload(normalized[2]);
+    assert.deepEqual(mixedAdapterPayload.item_types, [1, 2, 3]);
+    assert.deepEqual(mixedAdapterPayload.non_text_items, [rawImageItem, rawVoiceItem]);
+
+    // Command adapter exposes WECHATLINK_ITEM_TYPES and stdin non_text_items
+    const inspectScript = [
+      'let raw = "";',
+      'process.stdin.setEncoding("utf8");',
+      'process.stdin.on("data", (c) => { raw += c; });',
+      'process.stdin.on("end", () => {',
+      '  const body = JSON.parse(raw);',
+      '  console.log(JSON.stringify({',
+      '    itemTypesEnv: process.env.WECHATLINK_ITEM_TYPES,',
+      '    nonTextCount: Array.isArray(body.non_text_items) ? body.non_text_items.length : 0,',
+      '    firstType: body.non_text_items?.[0]?.type ?? null,',
+      '  }));',
+      '});',
+    ].join(' ');
+    const cmdAdapter = createCommandAdapter({
+      command: process.execPath,
+      args: ['-e', inspectScript],
+      timeoutMs: 5000,
+    });
+    const cmdReply = await cmdAdapter.handleMessage(normalized[2]);
+    assert.deepEqual(JSON.parse(cmdReply.text), {
+      itemTypesEnv: '1,2,3',
+      nonTextCount: 2,
+      firstType: 2,
+    });
   });
 });

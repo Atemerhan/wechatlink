@@ -1,0 +1,27 @@
+[Unit]
+Description=WeChatLink Mode B Event-Chain State Watcher (no auto-ack)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# IMPORTANT: systemd services do not set HOME by default; omitting HOME causes
+# daemon CLI errors ("client configuration location unavailable").
+Environment=HOME=/root
+Environment=OWNER_WXID=<YOUR_OWNER_WXID>
+Environment=WX_BIN=/root/agent-wechat/bin/wx
+Environment=WX_DATA_DIR=/root/agent-wechat/data
+Environment=WX_ACCOUNT=default
+Environment=STATE_FILE=/var/lib/wechat-alarm/public/state.json
+Environment=STATE_FILE_MODE=0644
+Environment=FLOOD_LIMIT_PER_MIN=30
+Environment=GLOBAL_WRITE_INTERVAL_SEC=1
+Environment=STRANGER_WRITE_INTERVAL_SEC=60
+Environment=FLOOD_ALERT_ENABLED=1
+Environment=FLOOD_ALERT_COOLDOWN_SEC=600
+ExecStart=/usr/bin/python3 /root/agent-wechat/alarm-watcher.py --init-state
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

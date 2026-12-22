@@ -271,10 +271,37 @@ async function readStateFile(dirPath) {
 }
 
 /**
+ * Safely clone plain JSON-serializable metadata objects so downstream consumers
+ * cannot mutate internal references.
+ *
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
+function clonePlainMetadata(value) {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return /** @type {any} */ (value.map((entry) => clonePlainMetadata(entry)));
+  }
+  /** @type {Record<string, unknown>} */
+  const copy = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (v !== undefined && typeof v !== 'function' && typeof v !== 'symbol') {
+      copy[k] = clonePlainMetadata(v);
+    }
+  }
+  return /** @type {any} */ (copy);
+}
+
+/**
  * Normalize raw iLink WeixinMessage entries:
  * - Keeps only inbound user messages (message_type === 1; filters out bot messages type 2).
  * - Applies optional allowlist on from_user_id.
  * - Extracts text from item_list type 1 items and sets text: null for non-text messages.
+ * - Preserves raw non-text item_list entries in `non_text_items` when present so upper layers
+ *   can inspect non-text metadata without breaking existing pure-text message shapes.
  *
  * @param {unknown} rawMsgs
  * @param {string[]} allowlist
@@ -286,7 +313,8 @@ async function readStateFile(dirPath) {
  *   message_type: number,
  *   context_token: string | null,
  *   text: string | null,
- *   item_types: Array<number | string>
+ *   item_types: Array<number | string>,
+ *   non_text_items?: Array<Record<string, unknown>>
  * }>}
  */
 export function normalizeInboundMessages(rawMsgs, allowlist = []) {
@@ -322,20 +350,26 @@ export function normalizeInboundMessages(rawMsgs, allowlist = []) {
     const itemList = Array.isArray(msg.item_list) ? msg.item_list : [];
     const itemTypes = [];
     const textParts = [];
+    const nonTextItems = [];
 
     for (const item of itemList) {
-      if (!item || typeof item !== 'object') {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
         continue;
       }
       if (typeof item.type === 'number' || typeof item.type === 'string') {
         itemTypes.push(item.type);
       }
-      if (item.type === 1 && typeof item.text_item?.text === 'string') {
-        textParts.push(item.text_item.text);
+      if (item.type === 1) {
+        if (typeof item.text_item?.text === 'string') {
+          textParts.push(item.text_item.text);
+        }
+      } else {
+        nonTextItems.push(clonePlainMetadata(item));
       }
     }
 
-    normalized.push({
+    /** @type {Record<string, any>} */
+    const entry = {
       message_id: msg.message_id ?? null,
       from_user_id: fromUserId,
       to_user_id: toUserId,
@@ -348,7 +382,13 @@ export function normalizeInboundMessages(rawMsgs, allowlist = []) {
           : null,
       text: textParts.length > 0 ? textParts.join('\n') : null,
       item_types: itemTypes,
-    });
+    };
+
+    if (nonTextItems.length > 0) {
+      entry.non_text_items = nonTextItems;
+    }
+
+    normalized.push(entry);
   }
 
   return normalized;

@@ -24,8 +24,33 @@ function sleep(ms) {
 }
 
 /**
+ * Deep-clone plain JSON-compatible metadata values.
+ *
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
+function cloneAdapterMetadata(value) {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return /** @type {any} */ (value.map((entry) => cloneAdapterMetadata(entry)));
+  }
+  /** @type {Record<string, unknown>} */
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (v !== undefined && typeof v !== 'function' && typeof v !== 'symbol') {
+      out[k] = cloneAdapterMetadata(v);
+    }
+  }
+  return /** @type {any} */ (out);
+}
+
+/**
  * Normalize an inbound message from pollMessages() or direct caller input into the
- * standard adapter payload: { id, from_user_id, text, context_token, received_at }.
+ * standard adapter payload: { id, from_user_id, text, context_token, received_at },
+ * plus optional `item_types` and `non_text_items` when non-text items are present.
  *
  * @param {Record<string, any>} message
  */
@@ -57,13 +82,29 @@ export function buildAdapterMessagePayload(message) {
     receivedAt = new Date().toISOString();
   }
 
-  return {
+  /** @type {Record<string, any>} */
+  const payload = {
     id,
     from_user_id: fromUserId,
     text,
     context_token: contextToken,
     received_at: receivedAt,
   };
+
+  const nonTextItems = Array.isArray(message.non_text_items)
+    ? message.non_text_items.filter((it) => it && typeof it === 'object' && !Array.isArray(it))
+    : [];
+  if (nonTextItems.length > 0) {
+    const itemTypes = Array.isArray(message.item_types)
+      ? message.item_types.filter((t) => typeof t === 'number' || typeof t === 'string')
+      : nonTextItems
+          .map((it) => it.type)
+          .filter((t) => typeof t === 'number' || typeof t === 'string');
+    payload.item_types = itemTypes;
+    payload.non_text_items = cloneAdapterMetadata(nonTextItems);
+  }
+
+  return payload;
 }
 
 /**
@@ -299,12 +340,18 @@ export function createCommandAdapter(options = {}) {
   function handleMessage(message) {
     const payload = buildAdapterMessagePayload(message);
 
+    const itemTypesList = Array.isArray(message.item_types)
+      ? message.item_types
+      : Array.isArray(payload.item_types)
+        ? payload.item_types
+        : [];
     const childEnv = {
       ...process.env,
       ...(options.env || {}),
       WECHATLINK_MESSAGE_TEXT: payload.text ?? '',
       WECHATLINK_FROM_USER_ID: payload.from_user_id ?? '',
       WECHATLINK_MESSAGE_ID: payload.id !== null && payload.id !== undefined ? String(payload.id) : '',
+      WECHATLINK_ITEM_TYPES: itemTypesList.join(','),
     };
 
     return new Promise((resolve, reject) => {

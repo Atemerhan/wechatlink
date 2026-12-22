@@ -1,4 +1,4 @@
-import type { BridgeInstance, NormalizedInboundMessage } from './index.js';
+import type { BridgeInstance, NonTextInboundItem, NormalizedInboundMessage } from './index.js';
 
 export const DEFAULT_ADAPTER_TIMEOUT_MS: number;
 
@@ -8,6 +8,8 @@ export interface AdapterInboundPayload {
   text: string | null;
   context_token: string | null;
   received_at: string;
+  item_types?: Array<number | string>;
+  non_text_items?: NonTextInboundItem[];
 }
 
 export interface AdapterReply {
