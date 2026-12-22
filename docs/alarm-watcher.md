@@ -1,6 +1,7 @@
-# Instant Alarm Watcher（秒回警报）/ VPS 体验优化
+# Instant Alarm Watcher（秒回警报 = 事件链唤醒）/ VPS 体验优化
 
 > 适用：B 模式 daemon 跑在 VPS / 常开主机上、agent 在别处轮询的用户。
+> 注意：「秒回警报」指事件链唤醒 agent 本人快速正式回复，**不是**自动发一句「收到」——自动确认消息体感很差，已实测否决。
 
 ## 痛点
 
