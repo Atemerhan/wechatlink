@@ -1,3 +1,5 @@
+![WeChatLink — 我把 Muse 塞进了微信](docs/assets/banner.png)
+
 # WeChatLink — WeChat for Agents
 
 **给 Agent 用的微信 | 零运行时依赖（Zero Runtime Deps）· Node.js >= 20 · 27 MCP Tools · 39/39 Offline Tests**
