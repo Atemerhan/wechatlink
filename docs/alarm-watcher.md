@@ -90,6 +90,7 @@ daemon CLI 会报 `client configuration location unavailable`。
 | 洪水识别 | 单会话 >30 条/分钟标记 flooded，停止为其更新状态并告警主人 |
 | agent 唤醒 | 主人消息立即唤醒；陌生人聚合唤醒 ≤1 次/10 分钟 |
 | 回复 | 陌生人 report-first，洪水期间绝不自动回复（避免被当放大器/封号） |
+| 附件/磁盘 | 对方文件会下载到 daemon 数据目录；大文件不自动下载、定期清理旧媒体、磁盘用量告警，防大文件塞满盘 |
 
 这样垃圾消息最多占 daemon 本地存储，烧不到 agent token，
 也拖不垮 watcher；主人通道始终优先、始终秒级。
