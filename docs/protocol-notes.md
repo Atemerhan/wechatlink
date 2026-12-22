@@ -49,7 +49,7 @@ Subsequent bot-channel `POST` calls include:
   {
     "get_updates_buf": "<persisted_cursor_or_empty_string>",
     "base_info": {
-      "channel_version": "0.1.0"
+      "channel_version": "0.1.1"
     }
   }
   ```
@@ -81,7 +81,7 @@ Subsequent bot-channel `POST` calls include:
       ]
     },
     "base_info": {
-      "channel_version": "0.1.0"
+      "channel_version": "0.1.1"
     }
   }
   ```

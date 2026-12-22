@@ -388,6 +388,38 @@ function checkNodeVersion(versionStr = process.versions.node) {
 }
 
 /**
+ * Determine whether an error during CLI polling is an unrecoverable auth/session/client failure.
+ * Transient network, gateway (408/429/5xx), and upstream poll glitches return false so init
+ * loops can log a redacted warning and keep polling within their deadline.
+ *
+ * @param {any} err
+ * @returns {boolean}
+ */
+function isFatalIlinkPollError(err) {
+  const code = err?.code;
+  if (
+    code === 'NOT_LOGGED_IN' ||
+    code === 'SESSION_EXPIRED' ||
+    code === 'NO_PENDING_LOGIN'
+  ) {
+    return true;
+  }
+  if (code === 'HTTP_ERROR') {
+    const status = err?.details?.status;
+    if (
+      typeof status === 'number' &&
+      status >= 400 &&
+      status < 500 &&
+      status !== 408 &&
+      status !== 429
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Run continuous poll -> adapter -> sendTextReply loop until interrupted.
  *
  * @param {object} params
@@ -438,7 +470,9 @@ async function runAdapterLoop(params) {
  *   stdout?: NodeJS.WritableStream,
  *   stderr?: NodeJS.WritableStream,
  *   stdin?: NodeJS.ReadableStream,
- *   signal?: AbortSignal
+ *   signal?: AbortSignal,
+ *   bridge?: ReturnType<typeof createBridge>,
+ *   fetchImpl?: typeof globalThis.fetch
  * }} [io]
  * @returns {Promise<number>} Exit code
  */
@@ -485,10 +519,13 @@ export async function runCli(argv, io = {}) {
     return 1;
   }
 
-  const bridge = createBridge({
-    baseUrl: flags.baseUrl,
-    dataDir: flags.dataDir,
-  });
+  const bridge =
+    io.bridge ??
+    createBridge({
+      baseUrl: flags.baseUrl,
+      dataDir: flags.dataDir,
+      fetchImpl: io.fetchImpl,
+    });
 
   try {
     // -------------------------------------------------------------------------
@@ -532,8 +569,28 @@ export async function runCli(argv, io = {}) {
       let lastPrintedStatus = 'wait';
 
       while (Date.now() < loginDeadline) {
-        await sleep(flags.pollIntervalMs);
-        const pollRes = await bridge.loginPoll();
+        const remainingBeforePoll = loginDeadline - Date.now();
+        if (remainingBeforePoll <= 0) {
+          break;
+        }
+        await sleep(Math.min(flags.pollIntervalMs, remainingBeforePoll), io.signal);
+        if (io.signal?.aborted) {
+          break;
+        }
+
+        let pollRes;
+        try {
+          pollRes = await bridge.loginPoll();
+        } catch (pollErr) {
+          if (isFatalIlinkPollError(pollErr) || pollErr?.code === 'INVALID_RESPONSE') {
+            throw pollErr;
+          }
+          const codePrefix = typeof pollErr?.code === 'string' ? `[${pollErr.code}] ` : '';
+          errOut(
+            `Warning (QR login poll): ${codePrefix}${pollErr?.message || String(pollErr)} — retrying within timeout...`
+          );
+          continue;
+        }
 
         if (pollRes.status === 'expired') {
           errOut('QR code expired before confirmation. Re-run "node src/cli.js init" to get a fresh QR code.');
@@ -579,7 +636,28 @@ export async function runCli(argv, io = {}) {
       let echoed = false;
 
       while (Date.now() < echoDeadline) {
-        const msgs = await bridge.pollMessages();
+        let msgs;
+        try {
+          msgs = await bridge.pollMessages();
+        } catch (pollErr) {
+          if (isFatalIlinkPollError(pollErr)) {
+            throw pollErr;
+          }
+          const codePrefix = typeof pollErr?.code === 'string' ? `[${pollErr.code}] ` : '';
+          errOut(
+            `Warning (echo self-test): ${codePrefix}${pollErr?.message || String(pollErr)} — retrying within timeout...`
+          );
+          const remainingAfterErr = echoDeadline - Date.now();
+          if (remainingAfterErr <= 0) {
+            break;
+          }
+          await sleep(Math.min(flags.pollIntervalMs, remainingAfterErr), io.signal);
+          if (io.signal?.aborted) {
+            break;
+          }
+          continue;
+        }
+
         const candidate = msgs.find(
           (m) => typeof m.context_token === 'string' && m.context_token.length > 0
         );
@@ -587,11 +665,30 @@ export async function runCli(argv, io = {}) {
         if (candidate) {
           const receivedText = candidate.text ?? '(non-text message)';
           const replyText = `收到：${receivedText}`;
-          await bridge.sendTextReply({
-            to_user_id: candidate.from_user_id,
-            context_token: candidate.context_token,
-            text: replyText,
-          });
+          try {
+            await bridge.sendTextReply({
+              to_user_id: candidate.from_user_id,
+              context_token: candidate.context_token,
+              text: replyText,
+            });
+          } catch (sendErr) {
+            if (isFatalIlinkPollError(sendErr)) {
+              throw sendErr;
+            }
+            const codePrefix = typeof sendErr?.code === 'string' ? `[${sendErr.code}] ` : '';
+            errOut(
+              `Warning (echo self-test): failed to send echo reply (${codePrefix}${sendErr?.message || String(sendErr)}). Send another message to retry within timeout (your login is already saved).`
+            );
+            const remainingAfterSendErr = echoDeadline - Date.now();
+            if (remainingAfterSendErr <= 0) {
+              break;
+            }
+            await sleep(Math.min(flags.pollIntervalMs, remainingAfterSendErr), io.signal);
+            if (io.signal?.aborted) {
+              break;
+            }
+            continue;
+          }
 
           out(`Received bot message and sent echo reply: "${replyText}"`);
           out('');
@@ -600,7 +697,14 @@ export async function runCli(argv, io = {}) {
           break;
         }
 
-        await sleep(flags.pollIntervalMs);
+        const remainingMs = echoDeadline - Date.now();
+        if (remainingMs <= 0) {
+          break;
+        }
+        await sleep(Math.min(flags.pollIntervalMs, remainingMs), io.signal);
+        if (io.signal?.aborted) {
+          break;
+        }
       }
 
       if (!echoed) {

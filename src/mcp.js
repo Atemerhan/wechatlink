@@ -19,7 +19,7 @@ const SUPPORTED_PROTOCOL_VERSIONS = new Set([
 
 export const MCP_SERVER_INFO = {
   name: 'wechatlink',
-  version: '0.1.0',
+  version: '0.1.1',
 };
 
 export const MCP_TOOLS = [

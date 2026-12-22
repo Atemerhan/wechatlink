@@ -8,7 +8,7 @@ WeChatLink (**WeChat for Agents**) exposes the same unified Module A (Tencent iL
 4. **Shell-Command Adapter** (`wechatlink exec` / `createCommandAdapter` in `src/adapters.js`)
 5. **Node.js ESM Library API** (`src/index.js` + TypeScript declarations `src/index.d.ts`)
 
-> **Honest Verification Policy**: All interfaces in this repository are tested offline against local `127.0.0.1` mock servers (`npm test`). No live third-party agent host verification is claimed.
+> **Honest Verification Policy**: Real Tencent iLink QR login, inbound text polling, and outbound text reply via `wechatlink exec` were live-verified against real WeChat on 2026-12-22. Media items, typing indicators, live WeCom endpoints, HTTP gateway/webhook live deployments, and all third-party AI agent hosts below are tested offline against local `127.0.0.1` mock servers (`npm test`) and are **not yet live-verified**.
 
 ---
 
@@ -66,7 +66,7 @@ WeChatLink (**WeChat for Agents**) exposes the same unified Module A (Tencent iL
 - Use **Webhook Adapter** (`wechatlink webhook --url ...`) if your agent already exposes an HTTP endpoint.
 - Use **Shell-Command Adapter** (`wechatlink exec -- ...`) if your agent is a CLI script or binary in any language.
 - Use **HTTP Gateway** (`wechatlink gateway`) if your agent prefers polling and calling REST endpoints directly.
-- **Status**: Mock-tested offline.
+- **Status**: `wechatlink exec` live-verified with real WeChat iLink text messaging (2026-12-22); `webhook` and `gateway` mock-tested offline.
 
 ---
 

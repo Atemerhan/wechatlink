@@ -78,18 +78,22 @@ Setup complete! Connect your AI agent via MCP: node src/cli.js mcp
 
 ## 支持的 Agent / Supported Agents
 
-WeChatLink 通过四类标准接口（**MCP stdio**、**Bearer 鉴权 HTTP Gateway**、**Webhook Adapter**、**Shell-Command Adapter** 以及原生 ESM 库）对接本地和云端 Agent。下表诚实标注当前的连接方式与测试状态（**不做任何未经实机测试的原生验证宣称**）：
+WeChatLink 通过四类标准接口（**MCP stdio**、**Bearer 鉴权 HTTP Gateway**、**Webhook Adapter**、**Shell-Command Adapter** 以及原生 ESM 库）对接本地和云端 Agent。下表诚实标注当前的连接方式与测试状态（**如实区分已实机验证项与仅离线 Mock 验证项**）：
+
+> **实机验证状态（2026-12-22）**：
+> - **已实机验证（Live-Verified）**：模块 A 真实腾讯 iLink 微信扫码登录（`loginStart` / `loginPoll`）、真实微信入站纯文本消息拉取（`pollMessages`）、出站纯文本回复（`sendTextReply`）以及 `wechatlink exec` 命令适配器端到端收发已在真实微信环境中验证通过。
+> - **尚未实机验证（Not Yet Live-Verified）**：富媒体消息（图片/语音/文件等）、正在输入状态（typing indicators）、企业微信（WeCom）真实线上接口，以及下方各第三方 AI Agent 宿主的原生实机联调目前仅通过离线 Mock 测试验证，尚未实机验证。
 
 | Agent | 连接方式 | 状态 |
 | --- | --- | --- |
-| **Claude Code** | **MCP stdio**（`claude mcp add wechatlink ...` 或 `.mcp.json`） | 配置已提供 · MCP stdio mock 已测 · 未实机验证 |
-| **Codex** | **MCP stdio**（`~/.codex/config.json` 或项目 MCP 配置） | 配置已提供 · MCP stdio mock 已测 · 未实机验证 |
-| **Antigravity** | **MCP stdio**（`mcp_config.json`） | 配置已提供 · MCP stdio mock 已测 · 未实机验证 |
-| **Grok Build CLI** | **MCP stdio** —— `grok mcp add wechatlink -- npx -y wechatlink mcp`（npm 发布前：`grok mcp add wechatlink -- node /path/to/wechatlink/src/cli.js mcp`） | 配置已提供 · 未实机验证 |
+| **Claude Code** | **MCP stdio**（`claude mcp add wechatlink ...` 或 `.mcp.json`） | 配置已提供 · MCP stdio mock 已测 · 宿主未实机验证 |
+| **Codex** | **MCP stdio**（`~/.codex/config.json` 或项目 MCP 配置） | 配置已提供 · MCP stdio mock 已测 · 宿主未实机验证 |
+| **Antigravity** | **MCP stdio**（`mcp_config.json`） | 配置已提供 · MCP stdio mock 已测 · 宿主未实机验证 |
+| **Grok Build CLI** | **MCP stdio** —— `grok mcp add wechatlink -- npx -y wechatlink mcp`（npm 发布前：`grok mcp add wechatlink -- node /path/to/wechatlink/src/cli.js mcp`） | 配置已提供 · 宿主未实机验证 |
 | **Grok Bot (cloud)** | 云端产品（不同于本地 Grok Build CLI），无本地 stdio MCP —— 通过自托管 **HTTP Gateway** 或 **Webhook Adapter** 连接 | via-HTTP（Gateway/Webhook mock 已测 · 未原生实机验证） |
-| **DeepSeek Harness (`dsh`)** | **MCP Client**（通过 `@deepseek-ai/dsh-mcp-client` 或社区 MCP 管理器支持 stdio / HTTP / SSE；Settings → MCP 添加 stdio 服务） | 配置已提供 · 未实机验证（原生插件路线 = Roadmap） |
+| **DeepSeek Harness (`dsh`)** | **MCP Client**（通过 `@deepseek-ai/dsh-mcp-client` 或社区 MCP 管理器支持 stdio / HTTP / SSE；Settings → MCP 添加 stdio 服务） | 配置已提供 · 宿主未实机验证（原生插件路线 = Roadmap） |
 | **Muse** | ① 具备 Shell 权限的 Agent 直接运行 CLI / Node.js ESM 库；② 自定义连接器 / API Access 流程接入带 Bearer Key 的自托管 **HTTP Gateway** | HTTP Gateway mock 已测 · Muse 实机连接未验证 |
-| **任意其他 Bot / Agent** | **Webhook Adapter**（`wechatlink webhook --url <url>`）或 **Shell-Command Adapter**（`wechatlink exec -- <cmd>`） | mock 已测 · 未针对第三方托管平台实机验证 |
+| **任意其他 Bot / Agent** | **Shell-Command Adapter**（`wechatlink exec -- <cmd>`）或 **Webhook Adapter**（`wechatlink webhook --url <url>`） | `exec` 适配器已配合真实微信 iLink 实机验证（2026-12-22）· `webhook` 与第三方托管平台仅 mock 已测 |
 
 各 Agent 的详细接入步骤、请求响应格式与安全部署说明请参阅 [docs/adapters.md](docs/adapters.md)。
 
@@ -464,7 +468,7 @@ await runAdapterOnce({ bridge, adapter: cmd });
 - **DeepSeek Harness (`dsh`)** 与 **Grok Build CLI** 支持 MCP，可直接接入 `wechatlink mcp`；
 - **Muse** 若运行在带 Shell 权限环境可直接调用 CLI/ESM 库，若采用自定义连接器 / API Access 模式可连接自托管的 `wechatlink gateway`（需配置 HTTPS 反向代理 + `WECHATLINK_API_KEY`）；
 - **Grok Bot（云端）** 无本地 MCP，可通过 `wechatlink gateway` 或 `wechatlink webhook` 对接。
-注：以上接口均通过本地离线 Mock 测试验证，尚未在各宿主上进行实机联调验证（详见 [docs/adapters.md](docs/adapters.md)）。
+注：模块 A 真实微信扫码登录、入站文本拉取与 `wechatlink exec` 出站文本回复已完成实机验证（2026-12-22）；上述各第三方 Agent 宿主原生联调、富媒体消息及正在输入状态（typing）仍仅覆盖离线 Mock 或尚未实机验证（详见 [docs/adapters.md](docs/adapters.md)）。
 
 **Q3：未审批的草稿能否通过企业微信 `wecom send` 或 HTTP Gateway `copy-ready` 直接获取/发出？**
 不能。`getCopyReady` 与 `sendApprovedDraft` 均强制校验审批状态，未审批草稿立即返回 `APPROVAL_REQUIRED`（HTTP Gateway 返回 `403`），不会发出任何外部请求。
@@ -489,7 +493,7 @@ await runAdapterOnce({ bridge, adapter: cmd });
 
 ## 已知限制（Limitations）
 
-- **仅支持文本消息回复**：模块 A 对非文本入站消息（图片、语音等）归一化为 `text: null` 并保留 `item_types`，当前出站回复仅发送纯文本。
+- **仅支持文本消息回复（富媒体与正在输入状态未支持/未实机验证）**：模块 A 的真实微信扫码登录与纯文本收发已于 2026-12-22 实机验证；对非文本入站消息（图片、语音等）归一化为 `text: null` 并保留 `item_types`，当前出站仅发送纯文本，富媒体收发与正在输入状态（typing indicators）尚未支持/未实机验证。
 - **个人微信最后一步需手动发送**：`forward` 模式下生成的回复不会也不可能自动发往个人好友或普通微信群，需手动复制粘贴。
 - **上游协议可能变更**：iLink / ClawBot 接口由上游服务决定，路径或错误码未来可能调整（见 [docs/protocol-notes.md](docs/protocol-notes.md)）。
 - **单机文件队列**：`state.json` 与 `queue.json` 面向本地单机 Agent 进程设计，不适用于多机共享网络文件系统高并发写入。
@@ -509,17 +513,18 @@ await runAdapterOnce({ bridge, adapter: cmd });
 
 **WeChatLink (`wechatlink`) — WeChat for Agents** is a zero-dependency Node.js (`>=20`) ESM library, CLI, MCP stdio server, Bearer-authenticated HTTP gateway, and webhook/command adapter suite unifying two compliant WeChat integration modules for AI agents:
 
-1. **Module A — Tencent iLink / ClawBot Bot Channel**:
+1. **Module A — Tencent iLink / ClawBot Bot Channel** *(Live-verified on real WeChat / Tencent iLink on 2026-12-22 for QR login, inbound text polling, and outbound text reply via `exec` adapter; media attachments and typing indicators are not yet supported/live-verified)*:
    - **QR scan login only** (never asks for or handles a WeChat password).
    - **Bot conversation scope only** — users message a dedicated bot contact in WeChat, and the agent replies strictly inside that bot chat (`context_token` reply-only, rate-limited, optional sender allowlist).
-   - One-command quickstart with built-in echo self-test: `node src/cli.js init` (`wechatlink init`).
+   - One-command quickstart with built-in resilient echo self-test: `node src/cli.js init` (`wechatlink init`).
 2. **Module B — Safe Personal-Account Assistant & Official WeCom**:
    - **No unofficial personal-account automation**: zero password login, zero protocol cracking, zero DLL/Hook injection, zero UI/OCR automation.
    - **`forward` provider**: forward or paste a friend/group message → AI creates a draft → human approves (`approveDraft`) → outputs **copy-ready text** (`getCopyReady`) for the user to **manually paste and send in WeChat**.
-   - **`wecom` provider**: official Enterprise WeChat group-bot webhook and enterprise app messaging, strictly gated behind the human approval queue (`APPROVAL_REQUIRED`).
+   - **`wecom` provider**: official Enterprise WeChat group-bot webhook and enterprise app messaging, strictly gated behind the human approval queue (`APPROVAL_REQUIRED`; offline mock-tested, not yet live-verified).
 3. **Broad Agent Connectivity (Honest Verification Status)**:
-   - **MCP stdio** (`wechatlink mcp`): configurations provided for **Claude Code**, **Codex**, **Antigravity**, **Grok Build CLI**, and **DeepSeek Harness (`dsh`)** (MCP stdio mock-tested offline; live host integrations not live-verified).
-   - **HTTP Gateway** (`wechatlink gateway`) & **Webhook / Command Adapters** (`wechatlink webhook`, `wechatlink exec`): localhost-default, Bearer-key-authenticated JSON API and push/exec bridges enabling **Muse** (custom-connector / API-access flows behind your own TLS reverse proxy), **Grok Bot (cloud)**, and any custom agent or script (mock-tested offline; not live-verified against hosted third-party services).
+   - **Live-Verified (2026-12-22)**: Real Tencent iLink QR login (`loginStart` / `loginPoll`), inbound text message polling (`pollMessages`), and outbound text reply (`sendTextReply`) end-to-end with real WeChat via `wechatlink exec`. Media items, typing indicators, and live WeCom endpoints remain not live-verified.
+   - **MCP stdio** (`wechatlink mcp`): configurations provided for **Claude Code**, **Codex**, **Antigravity**, **Grok Build CLI**, and **DeepSeek Harness (`dsh`)** (MCP stdio mock-tested offline; live agent-host integrations not yet live-verified).
+   - **HTTP Gateway** (`wechatlink gateway`) & **Webhook / Command Adapters** (`wechatlink webhook`, `wechatlink exec`): `wechatlink exec` live-verified with real WeChat iLink text replies; HTTP gateway and webhook adapter mock-tested offline; third-party hosted agent platforms (**Muse**, **Grok Bot (cloud)**) not yet live-verified.
 
 *Note on naming*: Distinct from Python's `wechat-link` package on PyPI and other community `wechat-agent-bridge` repositories. Independent open-source project; **not affiliated with Tencent, WeChat, or WeCom**.
 

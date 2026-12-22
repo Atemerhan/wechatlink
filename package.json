@@ -1,6 +1,6 @@
 {
   "name": "wechatlink",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "WeChat for Agents — zero-dependency WeChat agent bridge, MCP server, HTTP gateway & adapters (iLink, ClawBot, forward-draft-approve, WeCom) for Codex, Claude Code, Antigravity, Grok, DeepSeek, and Muse.",
   "type": "module",
   "main": "./src/index.js",

@@ -93,8 +93,12 @@ export {
 };
 
 export const DEFAULT_BASE_URL = 'https://ilinkai.weixin.qq.com';
-export const DEFAULT_CHANNEL_VERSION = '0.1.0';
+export const DEFAULT_CHANNEL_VERSION = '0.1.1';
 export const DEFAULT_MIN_SEND_INTERVAL_MS = 1000;
+export const DEFAULT_MAX_RETRIES = 3;
+export const DEFAULT_MAX_SEND_RETRIES = 0;
+export const DEFAULT_RETRY_DELAY_MS = 1000;
+const MAX_RETRY_BACKOFF_MS = 30000;
 export const STATE_FILENAME = 'state.json';
 export const DEFAULT_DATA_DIR_NAME = '.wechatlink';
 export const LEGACY_DATA_DIR_NAME = '.wechat-agent-bridge';
@@ -372,7 +376,10 @@ function assertIlinkSuccess(payload, secrets = []) {
  * @param {typeof globalThis.fetch} [options.fetchImpl] Custom fetch implementation for testing
  * @param {string[] | string} [options.allowlist] Allowed sender user IDs (or WECHATLINK_ALLOWLIST / WECHAT_BRIDGE_ALLOWLIST)
  * @param {number} [options.minSendIntervalMs] Minimum interval between replies in ms (default 1000)
- * @param {string} [options.channelVersion] Reported base_info.channel_version (default "0.1.0")
+ * @param {number} [options.maxRetries] Max retries for idempotent iLink requests: loginStart, loginPoll, pollMessages (default 3)
+ * @param {number} [options.maxSendRetries] Max retries for outbound sendTextReply (default 0 to avoid duplicate messages on post-write drops)
+ * @param {number} [options.retryDelayMs] Initial exponential backoff delay in ms (default 1000)
+ * @param {string} [options.channelVersion] Reported base_info.channel_version (default "0.1.1")
  * @param {import('./wecom.js').WecomConfigInput} [options.wecom] Optional WeCom config overrides (falls back to WECOM_* env vars)
  * @param {ReturnType<typeof createProviderRegistry>} [options.providerRegistry] Optional custom provider registry
  */
@@ -423,64 +430,149 @@ export function createBridge(options = {}) {
     return DEFAULT_BASE_URL;
   }
 
+  const maxRetries =
+    typeof options.maxRetries === 'number' &&
+    Number.isFinite(options.maxRetries) &&
+    options.maxRetries >= 0
+      ? Math.floor(options.maxRetries)
+      : DEFAULT_MAX_RETRIES;
+  const maxSendRetries =
+    typeof options.maxSendRetries === 'number' &&
+    Number.isFinite(options.maxSendRetries) &&
+    options.maxSendRetries >= 0
+      ? Math.floor(options.maxSendRetries)
+      : DEFAULT_MAX_SEND_RETRIES;
+  const retryDelayMs =
+    typeof options.retryDelayMs === 'number' &&
+    Number.isFinite(options.retryDelayMs) &&
+    options.retryDelayMs >= 0
+      ? options.retryDelayMs
+      : DEFAULT_RETRY_DELAY_MS;
+
   /**
    * Execute HTTP request and parse JSON while guaranteeing secret redaction on any failure.
    *
    * @param {string} url
    * @param {RequestInit} init
    * @param {Array<string | null | undefined>} [secrets]
+   * @param {{ retries?: number }} [requestOpts]
    * @returns {Promise<Record<string, any>>}
    */
-  async function requestJson(url, init, secrets = []) {
-    let response;
-    try {
-      response = await fetchImpl(url, init);
-    } catch (err) {
-      throw new BridgeError(
-        'NETWORK_ERROR',
-        redactSecrets(`Network request failed: ${err?.message || String(err)}`, secrets)
-      );
-    }
+  async function requestJson(url, init, secrets = [], requestOpts = {}) {
+    const retries =
+      typeof requestOpts.retries === 'number' &&
+      Number.isFinite(requestOpts.retries) &&
+      requestOpts.retries >= 0
+        ? Math.floor(requestOpts.retries)
+        : maxRetries;
 
+    const effectiveSecrets = collectRequestSecretHints(url, init, secrets);
+    const signal = init?.signal;
+
+    let response = null;
     let rawText = '';
-    try {
-      rawText = await response.text();
-    } catch (err) {
-      throw new BridgeError(
-        'NETWORK_ERROR',
-        redactSecrets(`Failed reading response body: ${err?.message || String(err)}`, secrets)
-      );
-    }
+    let attemptsMade = 0;
 
-    let parsed = null;
-    if (rawText.trim().length > 0) {
+    // Retry transient network, mid-stream body read, and upstream gateway
+    // (408/429/502/503/504) failures with capped exponential backoff on
+    // idempotent endpoints (loginStart, loginPoll, pollMessages).
+    // Outbound sendTextReply defaults to retries = 0 (maxSendRetries) so an
+    // ambiguous drop after transmitting POST /ilink/bot/sendmessage cannot
+    // deliver duplicate WeChat messages if upstream does not dedupe client_id.
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+      attemptsMade += 1;
+
       try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        parsed = null;
+        response = await fetchImpl(url, init);
+      } catch (err) {
+        const canRetry = attempt < retries && !signal?.aborted;
+        if (canRetry) {
+          const delay = Math.min(retryDelayMs * 2 ** attempt, MAX_RETRY_BACKOFF_MS);
+          await sleepWithSignal(delay, signal);
+          if (!signal?.aborted) {
+            continue;
+          }
+        }
+        const detail = formatNetworkErrorDetail(err);
+        const prefix =
+          attemptsMade > 1
+            ? `Network request failed after ${attemptsMade} attempts`
+            : 'Network request failed';
+        throw new BridgeError(
+          'NETWORK_ERROR',
+          redactSecrets(`${prefix}: ${detail}`, effectiveSecrets)
+        );
       }
-    }
 
-    if (parsed && typeof parsed === 'object') {
-      // Surface errcode -14 even if returned with a non-200 HTTP status.
-      if (parsed.errcode === -14 || parsed.ret === -14) {
-        assertIlinkSuccess(parsed, secrets);
+      try {
+        rawText = await response.text();
+      } catch (err) {
+        const canRetry = attempt < retries && !signal?.aborted;
+        if (canRetry) {
+          const delay = Math.min(retryDelayMs * 2 ** attempt, MAX_RETRY_BACKOFF_MS);
+          await sleepWithSignal(delay, signal);
+          if (!signal?.aborted) {
+            continue;
+          }
+        }
+        const detail = formatNetworkErrorDetail(err);
+        const prefix =
+          attemptsMade > 1
+            ? `Failed reading response body after ${attemptsMade} attempts`
+            : 'Failed reading response body';
+        throw new BridgeError(
+          'NETWORK_ERROR',
+          redactSecrets(`${prefix}: ${detail}`, effectiveSecrets)
+        );
       }
+
+      let parsed = null;
+      if (rawText.trim().length > 0) {
+        try {
+          parsed = JSON.parse(rawText);
+        } catch {
+          parsed = null;
+        }
+      }
+
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.bot_token === 'string' && parsed.bot_token.length > 0) {
+          effectiveSecrets.push(parsed.bot_token);
+        }
+        if (typeof parsed.access_token === 'string' && parsed.access_token.length > 0) {
+          effectiveSecrets.push(parsed.access_token);
+        }
+        // Surface errcode -14 immediately even if returned with a non-200 HTTP status.
+        if (parsed.errcode === -14 || parsed.ret === -14) {
+          assertIlinkSuccess(parsed, effectiveSecrets);
+        }
+      }
+
+      if (!response.ok) {
+        const canRetryHttp =
+          attempt < retries && !signal?.aborted && isTransientHttpStatus(response.status);
+        if (canRetryHttp) {
+          const delay = Math.min(retryDelayMs * 2 ** attempt, MAX_RETRY_BACKOFF_MS);
+          await sleepWithSignal(delay, signal);
+          if (!signal?.aborted) {
+            continue;
+          }
+        }
+        throw new BridgeError(
+          'HTTP_ERROR',
+          redactSecrets(`iLink HTTP ${response.status} error`, effectiveSecrets),
+          { status: response.status }
+        );
+      }
+
+      if (!parsed || typeof parsed !== 'object') {
+        throw new BridgeError('INVALID_RESPONSE', 'iLink endpoint returned invalid JSON.');
+      }
+
+      return parsed;
     }
 
-    if (!response.ok) {
-      throw new BridgeError(
-        'HTTP_ERROR',
-        redactSecrets(`iLink HTTP ${response.status} error`, secrets),
-        { status: response.status }
-      );
-    }
-
-    if (!parsed || typeof parsed !== 'object') {
-      throw new BridgeError('INVALID_RESPONSE', 'iLink endpoint returned invalid JSON.');
-    }
-
-    return parsed;
+    throw new BridgeError('NETWORK_ERROR', 'Network request failed.');
   }
 
   /**
@@ -750,7 +842,8 @@ export function createBridge(options = {}) {
         headers: buildBotAuthHeaders(botToken),
         body: JSON.stringify(body),
       },
-      [botToken]
+      [botToken],
+      { retries: maxSendRetries }
     );
 
     assertIlinkSuccess(payload, [botToken]);
@@ -931,6 +1024,139 @@ function payloadSecretHint(state) {
   return typeof state?.bot_token === 'string' ? state.bot_token : null;
 }
 
+/**
+ * Sleep for backoff with early wakeup if an AbortSignal fires.
+ *
+ * @param {number} ms
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<void>}
+ */
+function sleepWithSignal(ms, signal) {
+  if (ms <= 0 || signal?.aborted) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (signal) {
+        signal.removeEventListener('abort', onAbort);
+      }
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      resolve();
+    }
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+}
+
+/**
+ * Whether an HTTP status code represents a transient gateway/rate-limit error safe to retry on idempotent calls.
+ *
+ * @param {number} status
+ * @returns {boolean}
+ */
+function isTransientHttpStatus(status) {
+  return (
+    status === 408 ||
+    status === 429 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504
+  );
+}
+
+/**
+ * Format fetch/body error message including underlying cause detail (e.g. ECONNRESET) prior to redaction.
+ *
+ * @param {any} err
+ * @returns {string}
+ */
+function formatNetworkErrorDetail(err) {
+  const base = err?.message || String(err);
+  const cause = err?.cause;
+  if (!cause || typeof cause !== 'object') {
+    return base;
+  }
+  const causeDetail = cause.message || cause.code || '';
+  if (causeDetail && !base.includes(String(causeDetail))) {
+    return `${base} (${causeDetail})`;
+  }
+  return base;
+}
+
+/**
+ * Collect defensive secret hints from explicit secrets, Authorization headers, and URL credentials/query tokens.
+ *
+ * @param {string} url
+ * @param {RequestInit | undefined} init
+ * @param {Array<string | null | undefined>} secrets
+ * @returns {Array<string | null | undefined>}
+ */
+function collectRequestSecretHints(url, init, secrets = []) {
+  const hints = Array.isArray(secrets) ? [...secrets] : [];
+
+  const headers = init?.headers;
+  let authHeader = null;
+  if (headers) {
+    if (typeof headers.get === 'function') {
+      authHeader = headers.get('authorization') || headers.get('Authorization');
+    } else if (Array.isArray(headers)) {
+      const pair = headers.find(
+        (entry) => Array.isArray(entry) && String(entry[0]).toLowerCase() === 'authorization'
+      );
+      if (pair) {
+        authHeader = pair[1];
+      }
+    } else if (typeof headers === 'object') {
+      authHeader = headers.Authorization ?? headers.authorization ?? null;
+    }
+  }
+  if (typeof authHeader === 'string') {
+    const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    const token = (bearerMatch ? bearerMatch[1] : authHeader).trim();
+    if (token.length >= 4) {
+      hints.push(token);
+    }
+  }
+
+  if (typeof url === 'string' && url.length > 0) {
+    try {
+      const parsedUrl = new URL(url);
+      if (parsedUrl.password && parsedUrl.password.length >= 4) {
+        hints.push(parsedUrl.password);
+        try {
+          const decoded = decodeURIComponent(parsedUrl.password);
+          if (decoded.length >= 4 && decoded !== parsedUrl.password) {
+            hints.push(decoded);
+          }
+        } catch {
+          // ignore malformed percent-encoding
+        }
+      }
+      for (const paramName of [
+        'key',
+        'access_token',
+        'bot_token',
+        'corpsecret',
+        'api_key',
+        'apikey',
+      ]) {
+        const val = parsedUrl.searchParams.get(paramName);
+        if (val && val.length >= 4) {
+          hints.push(val);
+        }
+      }
+    } catch {
+      // ignore invalid URLs
+    }
+  }
+
+  return hints;
+}
+
 // Standalone convenience wrappers (camelCase and snake_case)
 const standaloneBridges = new Map();
 
@@ -951,6 +1177,9 @@ function getStandaloneBridge(options = {}) {
     dataDir: resolveDataDir(options.dataDir),
     allowlist: parseAllowlist(options.allowlist),
     minSendIntervalMs: options.minSendIntervalMs ?? DEFAULT_MIN_SEND_INTERVAL_MS,
+    maxRetries: options.maxRetries ?? DEFAULT_MAX_RETRIES,
+    maxSendRetries: options.maxSendRetries ?? DEFAULT_MAX_SEND_RETRIES,
+    retryDelayMs: options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS,
     channelVersion: options.channelVersion ?? DEFAULT_CHANNEL_VERSION,
   });
   let bridge = standaloneBridges.get(key);

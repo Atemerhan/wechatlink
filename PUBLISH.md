@@ -1,6 +1,6 @@
 # Publish Checklist (`wechatlink` — WeChatLink)
 
-> **Current Status: PUBLISHED on GitHub (2026-12-22)** — https://github.com/Atemerhan/wechatlink (public, topics set, CI enabled). npm package not yet published.
+> **Current Status: PUBLISHED on GitHub (2026-12-22, v0.1.1 ready)** — https://github.com/Atemerhan/wechatlink (public, topics set, CI enabled). Real Tencent iLink QR login, inbound text polling, and outbound text reply via `wechatlink exec` live-verified on real WeChat on 2026-12-22 (media, typing indicators, live WeCom, and third-party agent hosts remain offline mock-tested / not yet live-verified). npm package not yet published.
 
 ---
 
@@ -45,9 +45,10 @@ Run every check locally before creating or pushing the repository:
    Ensure no real `state.json`, `queue.json`, `audit.log`, `.env`, `bot_token`, `WECHATLINK_API_KEY`, or WeCom webhook keys exist in the directory.
 4. **Repository URLs already point at `Atemerhan/wechatlink`** (done 2026-12-22):
    `package.json` (`repository`, `homepage`, `bugs`) and the `README.md` clone instructions already use the Atemerhan account; nothing to replace.
-5. **(Recommended) Real Manual Smoke Tests by User**:
-   - Run `node src/cli.js init`, scan the iLink/ClawBot QR code on your phone, send a test message to your bot contact, and confirm the `"收到：<text>"` echo reply arrives.
-   - Run `node src/cli.js logout` (or verify `~/.wechatlink/` and `~/.wechat-agent-bridge/` are outside the repository) afterward.
+5. **Real Manual Smoke Tests & Live Verification Status (Updated 2026-12-22)**:
+   - **Live-verified on real WeChat (2026-12-22)**: QR code login against real Tencent iLink (`https://ilinkai.weixin.qq.com`), inbound text message reception (`pollMessages`), and outbound text reply (`sendTextReply`) via `wechatlink exec` succeeded end-to-end; transient network retry & `init` echo self-test resilience added in `v0.1.1`.
+   - **Still not live-verified (honest scope)**: media attachments, typing indicators, live WeCom endpoints, and third-party AI agent hosts (Claude Code, Codex, Antigravity, Grok, DeepSeek Harness, Muse) are tested offline via mocks only.
+   - When re-running live smoke tests locally: run `node src/cli.js init`, verify the `"收到：<text>"` echo reply in your bot contact chat, and always keep `~/.wechatlink/` (and legacy `~/.wechat-agent-bridge/`) outside the repository or run `node src/cli.js logout` when finished.
    - If you use WeCom, test `WECOM_WEBHOOK_URL=... node src/cli.js wecom check` against a test group webhook.
 
 ---

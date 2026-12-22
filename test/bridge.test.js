@@ -25,6 +25,8 @@ import {
   validateWecomConfig,
 } from '../src/index.js';
 import { createMcpHandler } from '../src/mcp.js';
+import { runCli } from '../src/cli.js';
+import { PassThrough } from 'node:stream';
 import { MOCK_SECRET_TOKEN, startMockIlinkServer } from './mock-ilink-server.js';
 import {
   MOCK_WECOM_ACCESS_TOKEN,
@@ -1875,5 +1877,267 @@ describe('WeChatLink / wechatlink (offline mock suite — Module A + Module B + 
     const emptyOnce = await runCommandOnce({ bridge, adapter: cmdAdapter });
     assert.equal(emptyOnce.polled, 0);
     assert.equal(emptyOnce.replied, 0);
+  });
+
+  it('20. Transient network/body/5xx failures retry on idempotent calls, avoid duplicate sendTextReply by default, and redact secrets', async () => {
+    // 1. Idempotent calls retry fetch throws, mid-stream body failures, and transient 503 responses.
+    let calls = 0;
+    const flakyFetch = async (url, init) => {
+      calls += 1;
+      if (calls === 1) {
+        throw new TypeError('fetch failed', {
+          cause: new Error(`read ECONNRESET for Bearer ${MOCK_SECRET_TOKEN}`),
+        });
+      }
+      if (calls === 2) {
+        return {
+          ok: true,
+          status: 200,
+          async text() {
+            throw new TypeError('terminated');
+          },
+        };
+      }
+      if (calls === 3) {
+        return new Response('Service Unavailable', { status: 503 });
+      }
+      return fetch(url, init);
+    };
+    const bridge = createBridge({
+      baseUrl: mock.baseUrl,
+      dataDir: tempDataDir,
+      fetchImpl: flakyFetch,
+      maxRetries: 3,
+      retryDelayMs: 1,
+    });
+    const qr = await bridge.loginStart();
+    assert.ok(qr.qrcode_img_content);
+    assert.equal(calls, 4);
+    await bridge.loginPoll();
+
+    // 2. Persistent failure surfaces NETWORK_ERROR after retries with full secret redaction
+    // (including bot_token in err.cause and basic-auth password in proxy/baseUrl).
+    const proxyPass = 'ProxyPassSecret9988';
+    let deadCalls = 0;
+    const deadBridge = createBridge({
+      baseUrl: `http://proxyuser:${proxyPass}@127.0.0.1:9`,
+      dataDir: tempDataDir,
+      fetchImpl: async (url) => {
+        deadCalls += 1;
+        throw new TypeError('fetch failed', {
+          cause: new Error(`connect ECONNREFUSED ${url} token=${MOCK_SECRET_TOKEN}`),
+        });
+      },
+      maxRetries: 1,
+      retryDelayMs: 1,
+    });
+    await assert.rejects(
+      () => deadBridge.pollMessages(),
+      (err) => {
+        assert.equal(err instanceof BridgeError, true);
+        assert.equal(err.code, 'NETWORK_ERROR');
+        assert.match(err.message, /after 2 attempts/);
+        assert.equal(err.message.includes(MOCK_SECRET_TOKEN), false);
+        assert.equal(err.message.includes(proxyPass), false);
+        assert.equal(JSON.stringify(err).includes(MOCK_SECRET_TOKEN), false);
+        assert.equal(JSON.stringify(err).includes(proxyPass), false);
+        return true;
+      }
+    );
+    assert.equal(deadCalls, 2);
+
+    // 3. Duplicate-send safety: sendTextReply does NOT auto-retry by default (maxSendRetries = 0).
+    let sendCalls = 0;
+    const noDupSendBridge = createBridge({
+      baseUrl: mock.baseUrl,
+      dataDir: tempDataDir,
+      minSendIntervalMs: 0,
+      maxRetries: 3,
+      retryDelayMs: 1,
+      fetchImpl: async () => {
+        sendCalls += 1;
+        throw new TypeError('fetch failed', {
+          cause: new Error('SocketError: other side closed'),
+        });
+      },
+    });
+    await assert.rejects(
+      () =>
+        noDupSendBridge.sendTextReply({
+          to_user_id: 'wxid_user_nodup',
+          context_token: 'ctx_nodup_1',
+          text: 'Only send once',
+        }),
+      (err) =>
+        err instanceof BridgeError &&
+        err.code === 'NETWORK_ERROR' &&
+        !err.message.includes('attempts') &&
+        !err.message.includes(MOCK_SECRET_TOKEN)
+    );
+    assert.equal(sendCalls, 1, 'sendTextReply must not auto-retry by default');
+
+    // 4. Opt-in maxSendRetries reuses the exact same msg.client_id across attempts.
+    const seenClientIds = [];
+    const optInSendBridge = createBridge({
+      baseUrl: mock.baseUrl,
+      dataDir: tempDataDir,
+      minSendIntervalMs: 0,
+      maxSendRetries: 1,
+      retryDelayMs: 1,
+      fetchImpl: async (url, init) => {
+        const parsed = JSON.parse(String(init.body));
+        seenClientIds.push(parsed.msg.client_id);
+        if (seenClientIds.length === 1) {
+          throw new TypeError('fetch failed');
+        }
+        return fetch(url, init);
+      },
+    });
+    const optInRes = await optInSendBridge.sendTextReply({
+      to_user_id: 'wxid_user_optin',
+      context_token: 'ctx_optin_1',
+      text: 'Opt-in retry',
+    });
+    assert.equal(optInRes.ok, true);
+    assert.equal(seenClientIds.length, 2);
+    assert.equal(seenClientIds[0], seenClientIds[1]);
+    assert.equal(optInRes.client_id, seenClientIds[0]);
+  });
+
+  it('21. CLI "init" echo self-test survives transient poll errors within timeout and aborts on SESSION_EXPIRED', async () => {
+    mock.state.qrStatusQueue.push({
+      ret: 0,
+      status: 'confirmed',
+      bot_token: MOCK_SECRET_TOKEN,
+      ilink_bot_id: 'bot_resilient_01',
+      ilink_user_id: 'user_resilient_01',
+      baseurl: mock.baseUrl,
+    });
+    mock.state.updatesQueue.push({
+      ret: 0,
+      get_updates_buf: 'cursor_resilient_1',
+      msgs: [
+        {
+          message_id: 'msg_resilient_1',
+          from_user_id: 'wxid_resilient_sender',
+          to_user_id: 'bot_resilient_01',
+          create_time_ms: 1710000500000,
+          message_type: 1,
+          context_token: 'ctx_resilient_1',
+          item_list: [{ type: 1, text_item: { text: '断网恢复测试' } }],
+        },
+      ],
+    });
+
+    // Fail enough consecutive getupdates calls to exhaust requestJson's internal retries
+    // so bridge.pollMessages() itself throws NETWORK_ERROR inside init's echo loop,
+    // followed by a transient HTTP 502, then succeed on the next poll iteration.
+    let getUpdatesCalls = 0;
+    const flakyInitBridge = createBridge({
+      baseUrl: mock.baseUrl,
+      dataDir: tempDataDir,
+      maxRetries: 1,
+      retryDelayMs: 1,
+      fetchImpl: async (url, init) => {
+        if (String(url).includes('/ilink/bot/getupdates')) {
+          getUpdatesCalls += 1;
+          if (getUpdatesCalls <= 2) {
+            throw new TypeError('fetch failed', {
+              cause: new Error(`ECONNRESET ${MOCK_SECRET_TOKEN}`),
+            });
+          }
+          if (getUpdatesCalls <= 4) {
+            return new Response('Bad Gateway', { status: 502 });
+          }
+        }
+        return fetch(url, init);
+      },
+    });
+
+    let stdoutBuf = '';
+    let stderrBuf = '';
+    const outStream = new PassThrough();
+    const errStream = new PassThrough();
+    outStream.on('data', (c) => {
+      stdoutBuf += c.toString('utf8');
+    });
+    errStream.on('data', (c) => {
+      stderrBuf += c.toString('utf8');
+    });
+
+    const code = await runCli(
+      [
+        'init',
+        '--poll-interval-ms',
+        '10',
+        '--timeout-ms',
+        '2000',
+        '--echo-timeout-ms',
+        '2000',
+      ],
+      {
+        stdout: outStream,
+        stderr: errStream,
+        bridge: flakyInitBridge,
+      }
+    );
+
+    assert.equal(code, 0, `Expected exit code 0, got ${code}; stderr=${stderrBuf}`);
+    assert.match(stderrBuf, /Warning \(echo self-test\): \[NETWORK_ERROR\]/);
+    assert.match(stderrBuf, /Warning \(echo self-test\): \[HTTP_ERROR\]/);
+    assert.match(stdoutBuf, /收到：断网恢复测试/);
+    assert.equal(stdoutBuf.includes(MOCK_SECRET_TOKEN), false);
+    assert.equal(stderrBuf.includes(MOCK_SECRET_TOKEN), false);
+
+    // Fatal SESSION_EXPIRED during echo self-test must still abort immediately (exit 1).
+    const tempDir2 = await fs.mkdtemp(path.join(os.tmpdir(), 'wab-test-exp-'));
+    try {
+      mock.state.qrStatusQueue.push({
+        ret: 0,
+        status: 'confirmed',
+        bot_token: MOCK_SECRET_TOKEN,
+        ilink_bot_id: 'bot_exp_01',
+        ilink_user_id: 'user_exp_01',
+        baseurl: mock.baseUrl,
+      });
+      mock.state.updatesQueue.push({
+        ret: -1,
+        errcode: -14,
+        errmsg: `expired ${MOCK_SECRET_TOKEN}`,
+      });
+
+      let expErr = '';
+      const expOutStream = new PassThrough();
+      const expErrStream = new PassThrough();
+      expErrStream.on('data', (c) => {
+        expErr += c.toString('utf8');
+      });
+
+      const expCode = await runCli(
+        [
+          'init',
+          '--data-dir',
+          tempDir2,
+          '--base-url',
+          mock.baseUrl,
+          '--poll-interval-ms',
+          '10',
+          '--timeout-ms',
+          '2000',
+          '--echo-timeout-ms',
+          '2000',
+        ],
+        {
+          stdout: expOutStream,
+          stderr: expErrStream,
+        }
+      );
+
+      assert.equal(expCode, 1);
+      assert.match(expErr, /\[SESSION_EXPIRED\]/);
+      assert.equal(expErr.includes(MOCK_SECRET_TOKEN), false);
+    } finally {
+      await fs.rm(tempDir2, { recursive: true, force: true });
+    }
   });
 });

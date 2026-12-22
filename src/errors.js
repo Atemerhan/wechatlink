@@ -55,6 +55,30 @@ export function getEnvSecretHints() {
     }
   }
 
+  for (const baseEnv of [
+    process.env.WECHATLINK_BASE_URL,
+    process.env.WECHAT_BRIDGE_BASE_URL,
+  ]) {
+    if (typeof baseEnv === 'string' && baseEnv.trim().length > 0) {
+      try {
+        const parsedBase = new URL(baseEnv.trim());
+        if (parsedBase.password && parsedBase.password.length >= 4) {
+          hints.push(parsedBase.password);
+          try {
+            const decoded = decodeURIComponent(parsedBase.password);
+            if (decoded.length >= 4 && decoded !== parsedBase.password) {
+              hints.push(decoded);
+            }
+          } catch {
+            // ignore malformed percent-encoding
+          }
+        }
+      } catch {
+        // ignore non-URL base overrides here
+      }
+    }
+  }
+
   for (const apiKeyEnv of [process.env.WECHATLINK_API_KEY, process.env.WECHAT_BRIDGE_API_KEY]) {
     if (typeof apiKeyEnv === 'string' && apiKeyEnv.trim().length >= 4) {
       hints.push(apiKeyEnv.trim());
@@ -91,7 +115,11 @@ export function redactSecrets(input, extraSecrets = []) {
   out = out.replace(/("corpSecret"\s*:\s*")([^"]+)(")/gi, '$1[REDACTED]$3');
   out = out.replace(/("api_?key"\s*:\s*")([^"]+)(")/gi, '$1[REDACTED]$3');
   out = out.replace(/(Bearer\s+)(?!<[a-z0-9_-]+>|\[REDACTED\])([^\s"',}]+)/gi, '$1[REDACTED]');
-  out = out.replace(/([?&](?:key|corpsecret|access_token)=)([^&\s"',}]+)/gi, '$1[REDACTED]');
+  out = out.replace(/(https?:\/\/[^/\s:@]+:)([^@\s/]+)(@)/gi, '$1[REDACTED]$3');
+  out = out.replace(
+    /([?&](?:key|corpsecret|access_token|bot_token|api_?key)=)([^&\s"',}]+)/gi,
+    '$1[REDACTED]'
+  );
 
   return out;
 }

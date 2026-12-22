@@ -5,6 +5,9 @@
 export const DEFAULT_BASE_URL: string;
 export const DEFAULT_CHANNEL_VERSION: string;
 export const DEFAULT_MIN_SEND_INTERVAL_MS: number;
+export const DEFAULT_MAX_RETRIES: number;
+export const DEFAULT_MAX_SEND_RETRIES: number;
+export const DEFAULT_RETRY_DELAY_MS: number;
 export const STATE_FILENAME: string;
 export const DEFAULT_DATA_DIR_NAME: string;
 export const LEGACY_DATA_DIR_NAME: string;
@@ -358,6 +361,9 @@ export interface BridgeOptions {
   fetchImpl?: typeof globalThis.fetch;
   allowlist?: string[] | string;
   minSendIntervalMs?: number;
+  maxRetries?: number;
+  maxSendRetries?: number;
+  retryDelayMs?: number;
   channelVersion?: string;
   wecom?: WecomConfigInput;
   providerRegistry?: ProviderRegistry;

@@ -5,7 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - Unreleased
+## [0.1.1] - 2026-12-22
+
+### Verified
+- **Real WeChat / Tencent iLink Live Verification (2026-12-22)**:
+  - Live-verified Module A end-to-end against real Tencent iLink (`https://ilinkai.weixin.qq.com`) and real WeChat: QR scan login (`loginStart` / `loginPoll`), inbound text message polling (`pollMessages`), and outbound text reply (`sendTextReply`) via the `wechatlink exec` command adapter all succeeded.
+  - Honest scope note: media attachments, typing indicators, live Enterprise WeChat (WeCom) endpoints, and third-party AI agent hosts (Claude Code, Codex, Antigravity, Grok, DeepSeek Harness, Muse) remain offline mock-tested only (not yet live-verified).
+
+### Fixed
+- **Resilient Retry with Duplicate-Send Protection & Redaction (`src/index.js`, `src/errors.js`)**:
+  - Added capped exponential-backoff retries in `requestJson` (`maxRetries`, default `3`; `retryDelayMs`, default `1000` ms) for transient `fetch` failures, mid-stream response body drops, and upstream gateway (`408`/`429`/`502`/`503`/`504`) errors on idempotent iLink calls (`loginStart`, `loginPoll`, `pollMessages`), discovered after a transient network error aborted `node src/cli.js init` during live testing.
+  - Defaulted outbound `sendTextReply` (`POST /ilink/bot/sendmessage`) to `maxSendRetries = 0` to eliminate duplicate WeChat message sends when a connection drops after transmitting the POST body (explicit opt-in `maxSendRetries > 0` reuses `msg.client_id` verbatim across attempts).
+  - Hardened secret redaction across retried network/cause error details, `Authorization` headers, URL basic-auth/query secrets, and newly issued `bot_token` responses.
+- **Resilient `wechatlink init` Quickstart Polling (`src/cli.js`)**:
+  - Made the `init` QR-confirmation and echo self-test polling loops tolerate transient network/gateway errors within `--timeout-ms` / `--echo-timeout-ms` (logging redacted warnings and continuing) while still failing immediately on fatal `SESSION_EXPIRED` or `NOT_LOGGED_IN` errors.
+
+### Changed
+- Bumped package version, `DEFAULT_CHANNEL_VERSION`, and `MCP_SERVER_INFO.version` to `0.1.1`.
+
+## [0.1.0] - 2026-12-22
 
 ### Added
 - **Brand & Packaging (`wechatlink` — WeChatLink: WeChat for Agents)**:
