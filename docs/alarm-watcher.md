@@ -61,3 +61,35 @@ daemon CLI 会报 `client configuration location unavailable`。
 - 秒回只是确认收到，不代替正式回复；不要把业务逻辑塞进 watcher。
 - 只对主人秒回。给陌生人秒回等于绕过主人门禁。
 - 游标文件 `alarm-cursor.txt` 保证重启不重复触发旧消息。
+
+## 进阶：事件链唤醒 agent（连串触发）+ 防垃圾洪水
+
+秒回确认之外，正式回复也不该等定时闹钟。实测可行的连串链路：
+
+```
+微信消息 → daemon 事件流 → VPS watcher 写 state.json（owner/stranger 最新时间）
+→ agent 侧每 5 秒轻量读 state（HTTP GET，几百字节）→ 变化即唤醒 agent
+→ agent 拉消息、正式回复
+```
+
+- Agent 侧轮询的只是静态小文件，不烧 token；唤醒是事件驱动的，
+  体感延迟约 5 秒 + agent 处理时间。
+- 没有域名时可用 `sslip.io` 类通配 DNS 把 IP 变成主机名
+  （部分出口代理只放行域名、不放行裸 IP）。
+- state 端点只暴露时间戳与计数，不暴露消息内容；建议加随机路径/token。
+
+### 防别人塞垃圾卡爆 VPS
+
+陌生人洪水攻击的放大点有三个：daemon 存储、watcher 写入、agent 唤醒。
+逐层限流：
+
+| 层 | 策略 |
+|---|---|
+| 秒回 ack | 只对主人，冷却 90 秒；陌生人永不 ack |
+| state 写入 | 全局 ≤1 次/秒；陌生人聚合 ≤1 次/60 秒 |
+| 洪水识别 | 单会话 >30 条/分钟标记 flooded，停止为其更新状态并告警主人 |
+| agent 唤醒 | 主人消息立即唤醒；陌生人聚合唤醒 ≤1 次/10 分钟 |
+| 回复 | 陌生人 report-first，洪水期间绝不自动回复（避免被当放大器/封号） |
+
+这样垃圾消息最多占 daemon 本地存储，烧不到 agent token，
+也拖不垮 watcher；主人通道始终优先、始终秒级。
