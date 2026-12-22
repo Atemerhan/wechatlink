@@ -1,0 +1,14 @@
+node_modules/
+state.json
+state.json.*
+.state.json.*
+queue.json
+queue.json.*
+.queue.json.*
+audit.log
+audit.log.*
+.wechatlink/
+.wechat-agent-bridge/
+*.log
+.env
+.env.*
