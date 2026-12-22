@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Owner Gate Policy & Token-Burn Protection Layer (`src/owner-gate.js`, `src/owner-gate.d.ts`, `docs/owner-gate.md`)**:
+  - Explicit owner identity setup supporting one or multiple verified owner contact IDs via single-use, short-expiry one-time pairing codes (`startOwnerPairing`, `verifyOwnerPairing`, SHA-256 hashed at rest with constant-time comparison and 5-attempt lockout) or explicit CLI/API verification (`addVerifiedOwner`). Never guesses owner identity from display names; owner messages are treated strictly as commands rather than chat.
+  - Per-contact policy modes (`report-first` default for strangers, `free-chat`, `limited` by `N` actual replies and/or `until` timestamp auto-expiring back to `report-first`, `muted`, and `blocked`) persisted atomically in `0600` `policy.json` and logged to `0600` `audit.log` with zero message plaintext or pairing code exposure.
+  - Inbound & outbound gating (`handleInbound`, `recordReply`, `listReports`, `approveReport`, `dismissReport`) integrated directly with the existing Module B `queue.json` inbox/draft approval queue without duplicating queues.
+  - Bilingual (Chinese + English) owner command parser (`parseOwnerCommand`) supporting one-shot approval (`批准` / `回一次` / `approve once`), N-reply limited approval (`批准5次` / `approve 5 times`), permanent free-chat (`畅聊` / `永久` / `free-chat`), custom reply text (`回复：xxx` / `reply: xxx`), `静音` / `mute`, and `拉黑` / `block`, strictly gated behind verified owner IDs so non-owner text can never become an owner instruction.
+  - Token-burn protection enforcing per-contact daily reply caps, per-contact daily char/token budgets (`estimateTokens`), global daily reply/token caps, per-contact minimum reply intervals, and maximum reply length (`truncate` or `reject` with owner report), automatically pausing over-cap contacts (`reason: "cap-exceeded"`) and resetting counters by day (with injectable clock `now` for deterministic offline tests).
+  - Full surface exposure across ESM exports & TypeScript declarations, CLI commands (`owner`, `policy`, `reports`, plus `--owner-gate` on `webhook` and `exec`), 12 new MCP stdio tools, and Bearer-authenticated HTTP Gateway routes (`/owners*`, `/policies*`, `/budgets`, `/gate/*`, `/reports*`).
+  - Honest verification status: Owner Gate policy layer and all surfaces are offline mock-tested (`npm test`); live spare-account WeChat login verification remains pending.
+
 ## [0.1.1] - 2026-12-22
 
 ### Verified

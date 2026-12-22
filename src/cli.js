@@ -84,6 +84,26 @@ Module B Commands (Forward + Draft + Approval Queue & Official WeCom):
   wecom check [--skip-network]   Validate WECOM_* configuration (redacted)
   wecom send --draft <id>        Send approved draft <id> via official WeCom webhook/app API
 
+Owner Gate Commands (Owner Identity, Contact Policies, Budgets & Reports):
+  owner pair [start] [--contact <id>] [--ttl-ms <ms>] [--label <name>]
+                                 Generate a single-use, short-expiry owner pairing code
+  owner verify [<id>] [--contact <id>] [--code <code>] [--label <name>]
+                                 Verify owner via pairing code (--code) or explicit CLI setup
+  owner pair verify --contact <id> --code <code> [--label <name>]
+                                 Verify owner using a one-time pairing code
+  owner remove <id>              Remove a verified owner contact ID
+  owner list                     List verified owner contact IDs
+  policy list [--mode <mode>]    List per-contact policies in local policy.json
+  policy get <contact_id>        Inspect effective policy and daily usage for a contact
+  policy set --contact <id> --mode <report-first|free-chat|limited|muted|blocked> [--replies <N>] [--until <iso>]
+                                 Set per-contact policy mode and optional limited bounds
+  policy budgets [options]       Inspect or update token-burn protection caps
+  reports list [--status <pending|approved|dismissed>] [--contact <id>]
+                                 List owner reports (pending stranger/cap notifications)
+  reports approve <report_id> [--action <approve-once|approve-n|free-chat|mute|block|custom-reply>] [--replies <N>] [--text "..."] [--by <owner>]
+                                 Approve or resolve a pending owner report
+  reports dismiss <report_id>    Dismiss a pending owner report
+
 Agent Integration & Adapters:
   mcp                            Start MCP stdio server (JSON-RPC 2.0, Module A + B tools)
   gateway [--port 8787] [--host 127.0.0.1] [--api-key <key>]
@@ -117,6 +137,23 @@ Options:
   --url <url>                    Target HTTP(S) endpoint for "wechatlink webhook"
   --header <Name: Value>         Extra HTTP header for "wechatlink webhook" (repeatable)
   --once                         Run a single poll-reply cycle for "webhook" or "exec" then exit
+  --owner-gate                   Enforce Owner Gate policy on "webhook" or "exec" poll-reply cycles
+  --contact <contact_id>         Target contact ID for owner / policy / reports commands
+  --code <pairing_code>          One-time pairing code for "owner verify"
+  --ttl-ms <ms>                  Pairing code expiry in ms for "owner pair" (default: 300000)
+  --label <label>                Optional human label for verified owner (never used for auth)
+  --mode <mode>                  Policy mode: report-first | free-chat | limited | muted | blocked
+  --replies <N>                  Allowed reply count N for limited policy or approve-n
+  --until <iso>                  ISO-8601 expiry timestamp for limited policy
+  --note <text>                  Optional policy note for "policy set"
+  --action <kind>                Resolution action for "reports approve"
+  --daily-replies <N>            Per-contact daily reply cap for "policy budgets"
+  --daily-tokens <N>             Per-contact daily char/token budget for "policy budgets"
+  --global-daily-replies <N>     Global daily reply cap for "policy budgets"
+  --global-daily-tokens <N>      Global daily char/token budget for "policy budgets"
+  --min-interval-ms <ms>         Minimum interval between replies per contact for "policy budgets"
+  --max-reply-length <N>         Maximum reply character length for "policy budgets"
+  --max-reply-action <mode>      Action when exceeding max reply length: truncate | reject
   -h, --help                     Show this help message
 `;
 
@@ -224,6 +261,23 @@ export function parseCliArgs(argv) {
     url: undefined,
     headers: [],
     once: false,
+    ownerGate: false,
+    contact: undefined,
+    code: undefined,
+    ttlMs: undefined,
+    label: undefined,
+    mode: undefined,
+    replies: undefined,
+    until: undefined,
+    note: undefined,
+    action: undefined,
+    dailyReplies: undefined,
+    dailyTokens: undefined,
+    globalDailyReplies: undefined,
+    globalDailyTokens: undefined,
+    minIntervalMs: undefined,
+    maxReplyLength: undefined,
+    maxReplyAction: undefined,
     help: false,
     unknown: [],
     missingValue: [],
@@ -256,6 +310,76 @@ export function parseCliArgs(argv) {
       flags.allowNoAuthLocalhost = true;
     } else if (arg === '--once') {
       flags.once = true;
+    } else if (arg === '--owner-gate') {
+      flags.ownerGate = true;
+    } else if (arg === '--contact' || arg.startsWith('--contact=')) {
+      const r = readFlagValue(arg, '--contact', i);
+      flags.contact = r.value;
+      i = r.nextIndex;
+    } else if (arg === '--code' || arg.startsWith('--code=')) {
+      const r = readFlagValue(arg, '--code', i);
+      flags.code = r.value;
+      i = r.nextIndex;
+    } else if (arg === '--ttl-ms' || arg.startsWith('--ttl-ms=')) {
+      const r = readFlagValue(arg, '--ttl-ms', i);
+      flags.ttlMs = Number(r.value);
+      i = r.nextIndex;
+    } else if (arg === '--label' || arg.startsWith('--label=')) {
+      const r = readFlagValue(arg, '--label', i);
+      flags.label = r.value;
+      i = r.nextIndex;
+    } else if (arg === '--mode' || arg.startsWith('--mode=')) {
+      const r = readFlagValue(arg, '--mode', i);
+      flags.mode = r.value;
+      i = r.nextIndex;
+    } else if (arg === '--replies' || arg.startsWith('--replies=')) {
+      const r = readFlagValue(arg, '--replies', i);
+      flags.replies = Number(r.value);
+      i = r.nextIndex;
+    } else if (arg === '--count' || arg.startsWith('--count=')) {
+      const r = readFlagValue(arg, '--count', i);
+      flags.replies = Number(r.value);
+      i = r.nextIndex;
+    } else if (arg === '--until' || arg.startsWith('--until=')) {
+      const r = readFlagValue(arg, '--until', i);
+      flags.until = r.value;
+      i = r.nextIndex;
+    } else if (arg === '--note' || arg.startsWith('--note=')) {
+      const r = readFlagValue(arg, '--note', i);
+      flags.note = r.value;
+      i = r.nextIndex;
+    } else if (arg === '--action' || arg.startsWith('--action=')) {
+      const r = readFlagValue(arg, '--action', i);
+      flags.action = r.value;
+      i = r.nextIndex;
+    } else if (arg === '--daily-replies' || arg.startsWith('--daily-replies=')) {
+      const r = readFlagValue(arg, '--daily-replies', i);
+      flags.dailyReplies = Number(r.value);
+      i = r.nextIndex;
+    } else if (arg === '--daily-tokens' || arg.startsWith('--daily-tokens=')) {
+      const r = readFlagValue(arg, '--daily-tokens', i);
+      flags.dailyTokens = Number(r.value);
+      i = r.nextIndex;
+    } else if (arg === '--global-daily-replies' || arg.startsWith('--global-daily-replies=')) {
+      const r = readFlagValue(arg, '--global-daily-replies', i);
+      flags.globalDailyReplies = Number(r.value);
+      i = r.nextIndex;
+    } else if (arg === '--global-daily-tokens' || arg.startsWith('--global-daily-tokens=')) {
+      const r = readFlagValue(arg, '--global-daily-tokens', i);
+      flags.globalDailyTokens = Number(r.value);
+      i = r.nextIndex;
+    } else if (arg === '--min-interval-ms' || arg.startsWith('--min-interval-ms=')) {
+      const r = readFlagValue(arg, '--min-interval-ms', i);
+      flags.minIntervalMs = Number(r.value);
+      i = r.nextIndex;
+    } else if (arg === '--max-reply-length' || arg.startsWith('--max-reply-length=')) {
+      const r = readFlagValue(arg, '--max-reply-length', i);
+      flags.maxReplyLength = Number(r.value);
+      i = r.nextIndex;
+    } else if (arg === '--max-reply-action' || arg.startsWith('--max-reply-action=')) {
+      const r = readFlagValue(arg, '--max-reply-action', i);
+      flags.maxReplyAction = r.value;
+      i = r.nextIndex;
     } else if (arg === '--base-url' || arg.startsWith('--base-url=')) {
       const r = readFlagValue(arg, '--base-url', i);
       flags.baseUrl = r.value;
@@ -433,7 +557,8 @@ function isFatalIlinkPollError(err) {
  * @returns {Promise<number>}
  */
 async function runAdapterLoop(params) {
-  const { bridge, adapter, pollIntervalMs, label, out, errOut, externalSignal } = params;
+  const { bridge, adapter, pollIntervalMs, label, out, errOut, externalSignal, ownerGate = false } =
+    params;
   const shutdown = createShutdownController(externalSignal);
 
   out(`WeChatLink ${label} loop running (poll interval: ${pollIntervalMs}ms). Press Ctrl+C to stop.`);
@@ -441,7 +566,7 @@ async function runAdapterLoop(params) {
   try {
     while (!shutdown.signal.aborted) {
       try {
-        const summary = await runAdapterOnce({ bridge, adapter });
+        const summary = await runAdapterOnce({ bridge, adapter, ownerGate });
         if (summary.replied > 0) {
           out(`[${label}] Polled ${summary.polled} message(s), sent ${summary.replied} reply(ies).`);
         }
@@ -904,6 +1029,210 @@ export async function runCli(argv, io = {}) {
     }
 
     // -------------------------------------------------------------------------
+    // Owner Gate: Owner Identity, Per-Contact Policies, Budgets & Reports
+    // -------------------------------------------------------------------------
+    if (command === 'owner') {
+      if (subcommand === 'pair') {
+        const pairAction = positionals[2] || 'start';
+        if (pairAction === 'start') {
+          const started = await bridge.startOwnerPairing({
+            contactId: flags.contact,
+            ttlMs: flags.ttlMs,
+            label: flags.label,
+          });
+          out(JSON.stringify(started, null, 2));
+          return 0;
+        }
+        if (pairAction === 'verify') {
+          const contactId = flags.contact || positionals[3] || '';
+          const code = flags.code || positionals[4] || '';
+          if (!contactId || !code) {
+            errOut('Error: "owner pair verify" requires --contact <contact_id> and --code <code>.');
+            return 2;
+          }
+          const verified = await bridge.verifyOwnerPairing({
+            contactId,
+            code,
+            label: flags.label,
+          });
+          out(JSON.stringify(verified, null, 2));
+          return 0;
+        }
+        errOut(`Unknown "owner pair" action: "${pairAction}". Expected "start" or "verify".`);
+        return 2;
+      }
+
+      if (subcommand === 'verify' || subcommand === 'add') {
+        const contactId = flags.contact || positionals[2] || '';
+        if (!contactId) {
+          errOut(`Error: "owner ${subcommand}" requires a contact ID (--contact <id> or <id>).`);
+          return 2;
+        }
+        if (typeof flags.code === 'string' && flags.code.trim().length > 0) {
+          const verified = await bridge.verifyOwnerPairing({
+            contactId,
+            code: flags.code,
+            label: flags.label,
+          });
+          out(JSON.stringify(verified, null, 2));
+          return 0;
+        }
+        const added = await bridge.addVerifiedOwner({
+          contactId,
+          label: flags.label,
+          verifiedVia: 'cli',
+        });
+        out(JSON.stringify(added, null, 2));
+        return 0;
+      }
+
+      if (subcommand === 'remove') {
+        const contactId = flags.contact || positionals[2] || '';
+        if (!contactId) {
+          errOut('Error: "owner remove" requires a contact ID (--contact <id> or <id>).');
+          return 2;
+        }
+        const removed = await bridge.removeOwner(contactId);
+        out(JSON.stringify(removed, null, 2));
+        return 0;
+      }
+
+      if (subcommand === 'list') {
+        const owners = await bridge.listOwners();
+        out(JSON.stringify(owners, null, 2));
+        return 0;
+      }
+
+      errOut(
+        `Unknown owner subcommand: "${subcommand}". Expected pair, verify, add, remove, or list.`
+      );
+      return 2;
+    }
+
+    if (command === 'policy') {
+      if (subcommand === 'list') {
+        const policies = await bridge.listContactPolicies({
+          mode: flags.mode,
+        });
+        out(JSON.stringify(policies, null, 2));
+        return 0;
+      }
+
+      if (subcommand === 'get') {
+        const contactId = flags.contact || positionals[2] || '';
+        if (!contactId) {
+          errOut('Error: "policy get" requires a contact ID (--contact <id> or <id>).');
+          return 2;
+        }
+        const policy = await bridge.getContactPolicy(contactId);
+        out(JSON.stringify(policy, null, 2));
+        return 0;
+      }
+
+      if (subcommand === 'set') {
+        const contactId = flags.contact || positionals[2] || '';
+        const mode = flags.mode || positionals[3] || '';
+        if (!contactId || !mode) {
+          errOut(
+            'Error: "policy set" requires --contact <id> and --mode <report-first|free-chat|limited|muted|blocked>.'
+          );
+          return 2;
+        }
+        const updated = await bridge.setContactPolicy(contactId, {
+          mode,
+          maxReplies: flags.replies,
+          until: flags.until,
+          note: flags.note,
+          updatedBy: flags.approvedBy || 'cli',
+        });
+        out(JSON.stringify(updated, null, 2));
+        return 0;
+      }
+
+      if (subcommand === 'budgets') {
+        const patch = {};
+        if (flags.dailyReplies !== undefined) {
+          patch.max_daily_replies_per_contact = flags.dailyReplies;
+        }
+        if (flags.dailyTokens !== undefined) {
+          patch.max_daily_tokens_per_contact = flags.dailyTokens;
+        }
+        if (flags.globalDailyReplies !== undefined) {
+          patch.max_global_daily_replies = flags.globalDailyReplies;
+        }
+        if (flags.globalDailyTokens !== undefined) {
+          patch.max_global_daily_tokens = flags.globalDailyTokens;
+        }
+        if (flags.minIntervalMs !== undefined) {
+          patch.min_reply_interval_ms = flags.minIntervalMs;
+        }
+        if (flags.maxReplyLength !== undefined) {
+          patch.max_reply_length = flags.maxReplyLength;
+        }
+        if (flags.maxReplyAction !== undefined) {
+          patch.max_reply_length_action = flags.maxReplyAction;
+        }
+        const summary =
+          Object.keys(patch).length > 0
+            ? await bridge.setBudgets(patch)
+            : await bridge.getBudgets();
+        out(JSON.stringify(summary, null, 2));
+        return 0;
+      }
+
+      errOut(
+        `Unknown policy subcommand: "${subcommand}". Expected list, get, set, or budgets.`
+      );
+      return 2;
+    }
+
+    if (command === 'reports' || command === 'report') {
+      if (subcommand === 'list') {
+        const reports = await bridge.listReports({
+          status: flags.status,
+          contactId: flags.contact,
+        });
+        out(JSON.stringify(reports, null, 2));
+        return 0;
+      }
+
+      if (subcommand === 'approve') {
+        const reportId = positionals[2] || '';
+        if (!reportId) {
+          errOut('Error: "reports approve" requires a <report_id>.');
+          return 2;
+        }
+        const resolved = await bridge.approveReport(reportId, {
+          action: flags.action,
+          count: flags.replies,
+          until: flags.until,
+          replyText: flags.text,
+          approvedBy: flags.approvedBy,
+        });
+        out(JSON.stringify(resolved, null, 2));
+        return 0;
+      }
+
+      if (subcommand === 'dismiss') {
+        const reportId = positionals[2] || '';
+        if (!reportId) {
+          errOut('Error: "reports dismiss" requires a <report_id>.');
+          return 2;
+        }
+        const dismissed = await bridge.dismissReport(reportId, {
+          dismissedBy: flags.approvedBy,
+        });
+        out(JSON.stringify(dismissed, null, 2));
+        return 0;
+      }
+
+      errOut(
+        `Unknown ${command} subcommand: "${subcommand}". Expected list, approve, or dismiss.`
+      );
+      return 2;
+    }
+
+    // -------------------------------------------------------------------------
     // Agent Integration: MCP stdio, HTTP Gateway, Webhook Adapter, Exec Adapter
     // -------------------------------------------------------------------------
     if (command === 'mcp') {
@@ -974,7 +1303,7 @@ export async function runCli(argv, io = {}) {
       });
 
       if (flags.once) {
-        const summary = await runAdapterOnce({ bridge, adapter });
+        const summary = await runAdapterOnce({ bridge, adapter, ownerGate: flags.ownerGate });
         out(JSON.stringify(summary, null, 2));
         return 0;
       }
@@ -987,6 +1316,7 @@ export async function runCli(argv, io = {}) {
         out,
         errOut,
         externalSignal: io.signal,
+        ownerGate: flags.ownerGate,
       });
     }
 
@@ -1014,7 +1344,7 @@ export async function runCli(argv, io = {}) {
       });
 
       if (flags.once) {
-        const summary = await runAdapterOnce({ bridge, adapter });
+        const summary = await runAdapterOnce({ bridge, adapter, ownerGate: flags.ownerGate });
         out(JSON.stringify(summary, null, 2));
         return 0;
       }
@@ -1027,6 +1357,7 @@ export async function runCli(argv, io = {}) {
         out,
         errOut,
         externalSignal: io.signal,
+        ownerGate: flags.ownerGate,
       });
     }
 

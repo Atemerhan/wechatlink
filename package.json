@@ -29,6 +29,10 @@
     "./adapters": {
       "types": "./src/adapters.d.ts",
       "default": "./src/adapters.js"
+    },
+    "./owner-gate": {
+      "types": "./src/owner-gate.d.ts",
+      "default": "./src/owner-gate.js"
     }
   },
   "bin": {

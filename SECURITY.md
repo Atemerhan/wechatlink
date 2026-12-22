@@ -34,8 +34,9 @@
   - Ephemeral WeCom `access_token` values returned by `gettoken`
   - `WECHATLINK_API_KEY` (HTTP Gateway Bearer API key)
 - **Strict `0600` local file permissions**:
-  - `state.json`, `queue.json`, and `audit.log` inside `~/.wechatlink/` (configurable via `WECHATLINK_DATA_DIR` or legacy `WECHAT_BRIDGE_DATA_DIR`; automatically falls back to existing `~/.wechat-agent-bridge/`) are written with POSIX mode `0600` inside a `0700` directory.
-  - Note: WeCom secrets and `WECHATLINK_API_KEY` are read from environment variables or runtime options and are **never** persisted to `queue.json` or `audit.log`.
+  - `state.json`, `queue.json`, `policy.json`, and `audit.log` inside `~/.wechatlink/` (configurable via `WECHATLINK_DATA_DIR` or legacy `WECHAT_BRIDGE_DATA_DIR`; automatically falls back to existing `~/.wechat-agent-bridge/`) are written with POSIX mode `0600` inside a `0700` directory.
+  - One-time Owner Gate pairing codes are single-use, short-lived (default 5 minutes), locked out after 5 failed attempts, and stored only as SHA-256 digests in `policy.json` (never logged to `audit.log`).
+  - Note: WeCom secrets and `WECHATLINK_API_KEY` are read from environment variables or runtime options and are **never** persisted to `queue.json`, `policy.json`, or `audit.log`.
 - **Redacted everywhere**:
   - `loginPoll()`, `status()`, `doctor()`, `wecomCheck()`, and HTTP `/health` / `/status` never expose secret values.
   - All CLI output, MCP tool responses, HTTP gateway responses, `BridgeError` messages, and `validateWecomConfig()` errors scrub secret values and never echo invalid secret inputs.

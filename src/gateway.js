@@ -74,6 +74,7 @@ function mapErrorCodeToHttpStatus(code) {
     case 'UNAUTHORIZED':
       return 401;
     case 'APPROVAL_REQUIRED':
+    case 'PAIRING_INVALID':
       return 403;
     case 'NOT_FOUND':
     case 'ROUTE_NOT_FOUND':
@@ -89,6 +90,7 @@ function mapErrorCodeToHttpStatus(code) {
     case 'NOT_LOGGED_IN':
     case 'SESSION_EXPIRED':
     case 'NO_PENDING_LOGIN':
+    case 'PAIRING_EXPIRED':
       return 409;
     case 'PAYLOAD_TOO_LARGE':
       return 413;
@@ -432,6 +434,116 @@ export function createGatewayHandler(options = {}) {
           sendJson(res, 200, result);
           return;
         }
+      }
+
+      // ---------------------------------------------------------------------
+      // Owner Gate HTTP routes
+      // ---------------------------------------------------------------------
+      if (method === 'GET' && pathname === '/owners') {
+        const result = await bridge.listOwners();
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/owners/pair') {
+        const body = await readJsonBody(req, maxBodyBytes);
+        const result = await bridge.startOwnerPairing(body);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/owners/verify') {
+        const body = await readJsonBody(req, maxBodyBytes);
+        const result =
+          typeof body.code === 'string' && body.code.trim().length > 0
+            ? await bridge.verifyOwnerPairing(body)
+            : await bridge.addVerifiedOwner(body);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/policies') {
+        const mode = reqUrl.searchParams.get('mode') || undefined;
+        const result = await bridge.listContactPolicies({ mode });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/policies') {
+        const body = await readJsonBody(req, maxBodyBytes);
+        const cid = body.contact_id ?? body.contactId ?? '';
+        const result = await bridge.setContactPolicy(cid, body);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      const policyGetMatch = pathname.match(/^\/policies\/([^/]+)$/);
+      if (policyGetMatch && method === 'GET') {
+        let cid;
+        try {
+          cid = decodeURIComponent(policyGetMatch[1]);
+        } catch {
+          throw new BridgeError('INVALID_ARGUMENT', 'Malformed contact ID in URL path.');
+        }
+        const result = await bridge.getContactPolicy(cid);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/budgets') {
+        const result = await bridge.getBudgets();
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/budgets') {
+        const body = await readJsonBody(req, maxBodyBytes);
+        const result = await bridge.setBudgets(body);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/gate/inbound') {
+        const body = await readJsonBody(req, maxBodyBytes);
+        const result = await bridge.handleInbound(body);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/gate/reply') {
+        const body = await readJsonBody(req, maxBodyBytes);
+        const result = await bridge.recordReply(body);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/reports') {
+        const status = reqUrl.searchParams.get('status') || undefined;
+        const contactId =
+          reqUrl.searchParams.get('contact_id') ||
+          reqUrl.searchParams.get('contact') ||
+          undefined;
+        const result = await bridge.listReports({ status, contactId });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      const reportActionMatch = pathname.match(/^\/reports\/([^/]+)\/(approve|dismiss)$/);
+      if (reportActionMatch && method === 'POST') {
+        let reportId;
+        try {
+          reportId = decodeURIComponent(reportActionMatch[1]);
+        } catch {
+          throw new BridgeError('INVALID_ARGUMENT', 'Malformed report ID in URL path.');
+        }
+        const action = reportActionMatch[2];
+        const body = await readJsonBody(req, maxBodyBytes);
+        const result =
+          action === 'approve'
+            ? await bridge.approveReport(reportId, body)
+            : await bridge.dismissReport(reportId, body);
+        sendJson(res, 200, result);
+        return;
       }
 
       req.resume();

@@ -548,7 +548,7 @@ describe('WeChatLink / wechatlink (offline mock suite — Module A + Module B + 
     assert.equal(pingRes.id, 2);
     assert.deepEqual(pingRes.result, {});
 
-    // 3. tools/list includes all Module A and Module B tools
+    // 3. tools/list includes all Module A, Module B, and Owner Gate tools
     sendRpc({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
     const listRes = await nextResponse();
     assert.equal(listRes.id, 3);
@@ -562,12 +562,24 @@ describe('WeChatLink / wechatlink (offline mock suite — Module A + Module B + 
         'draft_create',
         'draft_list',
         'draft_reject',
+        'inbound_gate',
         'inbox_add_forward',
         'inbox_list',
         'login_poll',
         'login_start',
         'logout',
+        'owner_list',
+        'owner_pair_start',
+        'owner_pair_verify',
+        'policy_budgets',
+        'policy_get',
+        'policy_list',
+        'policy_set',
         'poll_messages',
+        'reply_gate_record',
+        'report_approve',
+        'report_dismiss',
+        'report_list',
         'send_text_reply',
         'status',
         'wecom_check',

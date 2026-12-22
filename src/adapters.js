@@ -417,7 +417,7 @@ export function createCommandAdapter(options = {}) {
  * }>}
  */
 export async function runAdapterOnce(params = {}) {
-  const { bridge, adapter } = params ?? {};
+  const { bridge, adapter, ownerGate = false } = params ?? {};
   if (!bridge || typeof bridge.pollMessages !== 'function' || typeof bridge.sendTextReply !== 'function') {
     throw new BridgeError('INVALID_ARGUMENT', 'runAdapterOnce requires a valid "bridge" instance.');
   }
@@ -429,6 +429,7 @@ export async function runAdapterOnce(params = {}) {
   let replied = 0;
   let skipped = 0;
   const replies = [];
+  const reports = [];
 
   for (const msg of messages) {
     if (!msg.context_token || !msg.from_user_id) {
@@ -436,8 +437,26 @@ export async function runAdapterOnce(params = {}) {
       continue;
     }
 
+    if (ownerGate && typeof bridge.handleInbound === 'function') {
+      const decision = await bridge.handleInbound({
+        contactId: msg.from_user_id,
+        text: msg.text,
+        provider: 'ilink',
+        contextToken: msg.context_token,
+        messageId: msg.message_id,
+      });
+
+      if (decision.action !== 'reply-allowed') {
+        if (decision.action === 'report' && decision.report) {
+          reports.push(decision.report);
+        }
+        skipped += 1;
+        continue;
+      }
+    }
+
     const adapterResult = await adapter.handleMessage(msg);
-    const replyText =
+    let replyText =
       typeof adapterResult?.text === 'string' && adapterResult.text.trim().length > 0
         ? adapterResult.text
         : null;
@@ -445,6 +464,21 @@ export async function runAdapterOnce(params = {}) {
     if (!replyText) {
       skipped += 1;
       continue;
+    }
+
+    if (ownerGate && typeof bridge.recordReply === 'function') {
+      const rec = await bridge.recordReply({
+        contactId: msg.from_user_id,
+        text: replyText,
+      });
+      if (!rec.allowed) {
+        if (rec.report) {
+          reports.push(rec.report);
+        }
+        skipped += 1;
+        continue;
+      }
+      replyText = rec.text;
     }
 
     let sendRes;
@@ -480,6 +514,7 @@ export async function runAdapterOnce(params = {}) {
     replied,
     skipped,
     replies,
+    ...(ownerGate ? { reports } : {}),
   };
 }
 

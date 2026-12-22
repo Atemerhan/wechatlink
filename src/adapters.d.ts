@@ -44,6 +44,7 @@ export interface RunAdapterOnceResult {
     to_user_id: string;
     client_id: string;
   }>;
+  reports?: import('./owner-gate.js').OwnerReport[];
 }
 
 export function buildAdapterMessagePayload(
@@ -56,6 +57,7 @@ export function createCommandAdapter(options: CommandAdapterOptions): MessageAda
 export function runAdapterOnce(params: {
   bridge: BridgeInstance;
   adapter: MessageAdapter;
+  ownerGate?: boolean;
 }): Promise<RunAdapterOnceResult>;
 
 export const runWebhookOnce: typeof runAdapterOnce;

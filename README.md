@@ -308,12 +308,31 @@ node src/cli.js exec -- python3 ./my_agent.py
 
 详细接口协议参见 [docs/adapters.md](docs/adapters.md)。
 
-### MCP 暴露的工具列表（共 15 个）
+### MCP 暴露的工具列表（共 27 个）
 
-- **模块 A（iLink 机器人通道）**：`login_start`、`login_poll`、`poll_messages`、`send_text_reply`、`status`、`logout`、`doctor`
-- **模块 B（转发审批助手 & 企业微信）**：`inbox_add_forward`、`inbox_list`、`draft_create`、`draft_list`、`draft_approve`、`draft_reject`、`draft_copy_ready`、`wecom_check`
+- **模块 A（iLink 机器人通道，7 个）**：`login_start`、`login_poll`、`poll_messages`、`send_text_reply`、`status`、`logout`、`doctor`
+- **模块 B（转发审批助手 & 企业微信，8 个）**：`inbox_add_forward`、`inbox_list`、`draft_create`、`draft_list`、`draft_approve`、`draft_reject`、`draft_copy_ready`、`wecom_check`
+- **Owner Gate（主人门禁与防炸 Token 策略层，12 个）**：`owner_pair_start`、`owner_pair_verify`、`owner_list`、`policy_get`、`policy_list`、`policy_set`、`policy_budgets`、`inbound_gate`、`reply_gate_record`、`report_list`、`report_approve`、`report_dismiss`
 
-> **宿主安全建议**：`draft_approve` 代表记录人工审批通过。在 MCP 宿主（Claude Code / Codex / Antigravity / Grok Build / `dsh`）中，建议对 `draft_approve` 保持**需用户手动点击确认（Human-in-the-loop confirmation）**，避免 Agent 未经你过目自行批准草稿。
+> **宿主安全建议**：`draft_approve`、`policy_set` 与 `report_approve` 代表记录人工审批或策略放行。在 MCP 宿主（Claude Code / Codex / Antigravity / Grok Build / `dsh`）中，建议对这些工具保持**需用户手动点击确认（Human-in-the-loop confirmation）**，避免 Agent 未经你过目自行批准草稿或放开畅聊权限。
+
+---
+
+## Owner Gate — 主人门禁与防炸 Token 策略层
+
+当 Agent 运行在独立的备用机器人/消息通道上时，**Owner Gate**（`src/owner-gate.js`）提供通用的联系人门禁与防炸 Token 保护（`contactId` 为通用字符串，适用于任意入站通道）：
+
+- **显式确认主人身份**：仅通过本地生成的**短效单次配对码**（`owner pair` → 主人大号发送 `配对 <CODE>` 或本地 `owner verify --code`）或 CLI 显式绑定（`owner verify <contact_id>`）确认一位或多位主人；**绝不**根据微信昵称/备注猜测主人；主人发来的消息一律作为控制指令而非普通聊天。
+- **陌生人先汇报、等指令再行动**：未知联系人默认为 `report-first`，来信自动生成主人汇报（并可关联现有 `queue.json` 建议草稿，不重复建队列）；主人可通过中英文指令下达：
+  - **一次性指令**：`批准` / `回一次` / `approve once`（仅针对待办汇报放行 1 次实际回复，回完立即退回 `report-first`）或 `回复：xxx` / `reply: xxx`（指定内容代回）；
+  - **有限次/限时指令**：`批准5次` / `approve 5 times`（按实际回复次数扣减，耗尽或超过 `until` 时间自动退回 `report-first`）；
+  - **永久指令与免打扰**：`畅聊` / `可以放心和他畅聊` / `free-chat`（永久放行）、`静音` / `mute`、`拉黑` / `block`。
+- **防炸 Token 熔断保护**：即使是 `free-chat` 畅聊联系人，也强制受单人每日回复上限、单人每日字符/Token 预算（`tokens ≈ chars`）、全局每日上限、单人最小回复间隔与最大回复长度（截断或拒绝并汇报）保护；超限立即暂停联系人（`reason: "cap-exceeded"`）并向主人汇报，按天自动重置计数。
+- **安全与诚实状态说明**：
+  - **防提示词注入**：非主人发来的消息文本绝不会进入主人指令解析器（陌生人发送 `畅聊` 或伪造主人昵称均无法提权）；`policy.json` 与脱敏 `audit.log` 均采用 `0600` 权限保存。
+  - **当前测试状态**：Owner Gate 策略层及 CLI / MCP / HTTP Gateway / `--owner-gate` 适配器均已完成离线 Mock 测试验证；**独立备用账号真实线上登录联调尚待进行（policy layer mock-tested, live spare-account login pending）**。
+
+详细设计与完整命令列表请参阅 [docs/owner-gate.md](docs/owner-gate.md)。
 
 ---
 
@@ -340,11 +359,21 @@ wechatlink draft copy <draft_id>                            # 打印已审批文
 wechatlink wecom check [--skip-network]                     # 校验 WECOM_* 配置（全脱敏输出）
 wechatlink wecom send --draft <approved_draft_id>           # 发送已审批草稿至企业微信（未审批报错拦截）
 
+# Owner Gate：主人身份配对、联系人策略、防炸预算与汇报审批
+wechatlink owner pair [--contact <id>] [--ttl-ms 300000]    # 生成单次短效主人配对码
+wechatlink owner verify [<id>] [--contact <id>] [--code C]  # 配对码验证或 CLI 显式确认主人
+wechatlink owner list                                       # 列出已验证主人 contact_id
+wechatlink policy list [--mode <mode>]                      # 列出各联系人门禁策略
+wechatlink policy set --contact <id> --mode <mode> [--replies N] [--until <iso>]
+wechatlink policy budgets [--daily-replies N] [--daily-tokens N] [--min-interval-ms MS]
+wechatlink reports list [--status pending|approved|dismissed] [--contact <id>]
+wechatlink reports approve <report_id> [--action approve-once|approve-n|free-chat|mute|block|custom-reply] [--replies N] [--text "..."]
+
 # Agent 接口与适配器
 wechatlink mcp                                              # 启动 MCP stdio 服务 (JSON-RPC 2.0)
 wechatlink gateway [--port 8787] [--host 127.0.0.1] [--api-key <key>]
-wechatlink webhook --url <url> [--header "Name: Value"] [--once]
-wechatlink exec [--once] -- <command> [args...]
+wechatlink webhook --url <url> [--header "Name: Value"] [--owner-gate] [--once]
+wechatlink exec [--owner-gate] [--once] -- <command> [args...]
 wechatlink --help                                           # 查看完整命令行帮助
 ```
 
@@ -454,7 +483,7 @@ await runAdapterOnce({ bridge, adapter: cmd });
 
 更多示例与文档：
 - 示例脚本：[examples/echo-bot.mjs](examples/echo-bot.mjs)、[examples/agent-loop.mjs](examples/agent-loop.mjs)、[examples/forward-draft-approve.mjs](examples/forward-draft-approve.mjs)
-- 深入文档：[Agent 适配器与 HTTP 网关指南](docs/adapters.md) · [架构设计](docs/architecture.md) · [协议说明](docs/protocol-notes.md) · [Provider 扩展指南](docs/providers.md) · [故障排查](docs/troubleshooting.md) · [安全策略](SECURITY.md) · [发布清单](PUBLISH.md)
+- 深入文档：[主人门禁 Owner Gate](docs/owner-gate.md) · [Agent 适配器与 HTTP 网关指南](docs/adapters.md) · [架构设计](docs/architecture.md) · [协议说明](docs/protocol-notes.md) · [Provider 扩展指南](docs/providers.md) · [故障排查](docs/troubleshooting.md) · [安全策略](SECURITY.md) · [发布清单](PUBLISH.md)
 
 ---
 
@@ -521,7 +550,10 @@ await runAdapterOnce({ bridge, adapter: cmd });
    - **No unofficial personal-account automation**: zero password login, zero protocol cracking, zero DLL/Hook injection, zero UI/OCR automation.
    - **`forward` provider**: forward or paste a friend/group message → AI creates a draft → human approves (`approveDraft`) → outputs **copy-ready text** (`getCopyReady`) for the user to **manually paste and send in WeChat**.
    - **`wecom` provider**: official Enterprise WeChat group-bot webhook and enterprise app messaging, strictly gated behind the human approval queue (`APPROVAL_REQUIRED`; offline mock-tested, not yet live-verified).
-3. **Broad Agent Connectivity (Honest Verification Status)**:
+3. **Owner Gate Policy & Token-Burn Protection (`src/owner-gate.js`)** *(Policy layer offline mock-tested; live spare-account login pending)*:
+   - Explicit owner confirmation via single-use, short-expiry local pairing codes (`wechatlink owner pair` / `owner verify`) or CLI verification—never guesses owner from display name, and non-owner message text can never be parsed as an owner instruction (prompt-injection safe).
+   - Per-contact modes (`report-first` default, `free-chat`, `limited` by `N` replies and/or `until` timestamp, `muted`, `blocked`) persisted in `0600` `policy.json` with redacted `audit.log` entries, bilingual CN+EN owner command parsing, and daily reply/token caps + minimum interval + max reply length guards.
+4. **Broad Agent Connectivity (Honest Verification Status)**:
    - **Live-Verified (2026-12-22)**: Real Tencent iLink QR login (`loginStart` / `loginPoll`), inbound text message polling (`pollMessages`), and outbound text reply (`sendTextReply`) end-to-end with real WeChat via `wechatlink exec`. Media items, typing indicators, and live WeCom endpoints remain not live-verified.
    - **MCP stdio** (`wechatlink mcp`): configurations provided for **Claude Code**, **Codex**, **Antigravity**, **Grok Build CLI**, and **DeepSeek Harness (`dsh`)** (MCP stdio mock-tested offline; live agent-host integrations not yet live-verified).
    - **HTTP Gateway** (`wechatlink gateway`) & **Webhook / Command Adapters** (`wechatlink webhook`, `wechatlink exec`): `wechatlink exec` live-verified with real WeChat iLink text replies; HTTP gateway and webhook adapter mock-tested offline; third-party hosted agent platforms (**Muse**, **Grok Bot (cloud)**) not yet live-verified.

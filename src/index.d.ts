@@ -24,6 +24,7 @@ export type BridgeErrorCode =
   | 'COMMAND_ERROR'
   | 'CONFIG_INVALID'
   | 'CONFIG_MISSING'
+  | 'CORRUPT_POLICY'
   | 'CORRUPT_QUEUE'
   | 'ENVIRONMENT_ERROR'
   | 'HTTP_ERROR'
@@ -37,6 +38,8 @@ export type BridgeErrorCode =
   | 'NOT_FOUND'
   | 'NOT_LOGGED_IN'
   | 'NO_PENDING_LOGIN'
+  | 'PAIRING_EXPIRED'
+  | 'PAIRING_INVALID'
   | 'PAYLOAD_TOO_LARGE'
   | 'RATE_LIMITED'
   | 'ROUTE_NOT_FOUND'
@@ -367,9 +370,13 @@ export interface BridgeOptions {
   channelVersion?: string;
   wecom?: WecomConfigInput;
   providerRegistry?: ProviderRegistry;
+  now?: () => number | Date | string;
+  budgets?: import('./owner-gate.js').OwnerGateBudgetsInput;
+  verifiedOwnerIds?: string[];
+  ownerGate?: Partial<import('./owner-gate.js').OwnerGateOptions>;
 }
 
-export interface BridgeInstance {
+export interface BridgeInstance extends import('./owner-gate.js').OwnerGateController {
   // Module A
   loginStart(): Promise<LoginStartResult>;
   loginPoll(pollOpts?: { qrcode?: string }): Promise<LoginPollResult>;
@@ -461,6 +468,110 @@ export function wecomCheck(
   checkOptions?: { skipNetwork?: boolean },
   bridgeOptions?: BridgeOptions
 ): Promise<WecomCheckReport>;
+
+export function startOwnerPairing(
+  pairingOptions?: import('./owner-gate.js').OwnerPairingStartOptions,
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').OwnerPairingStartResult>;
+export function verifyOwnerPairing(
+  input: import('./owner-gate.js').VerifyOwnerPairingInput,
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').OwnerRecord>;
+export function addVerifiedOwner(
+  input: import('./owner-gate.js').AddVerifiedOwnerInput | string,
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').OwnerRecord>;
+export function removeOwner(
+  contactId: string,
+  bridgeOptions?: BridgeOptions
+): Promise<{ ok: true; removed: boolean; contact_id: string }>;
+export function listOwners(
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').OwnerRecord[]>;
+export function isVerifiedOwner(contactId: string, bridgeOptions?: BridgeOptions): Promise<boolean>;
+export function getContactPolicy(
+  contactId: string,
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').ContactPolicyRecord>;
+export function setContactPolicy(
+  contactId: string,
+  spec: import('./owner-gate.js').SetContactPolicyInput,
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').ContactPolicyRecord>;
+export function listContactPolicies(
+  filter?: { mode?: import('./owner-gate.js').PolicyMode | string; paused?: boolean },
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').ContactPolicyRecord[]>;
+export function getBudgets(
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').BudgetsSummary>;
+export function setBudgets(
+  patch: import('./owner-gate.js').OwnerGateBudgetsInput,
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').BudgetsSummary>;
+export function handleInbound(
+  input: import('./owner-gate.js').HandleInboundInput,
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').InboundDecision>;
+export function recordReply(
+  input: import('./owner-gate.js').RecordReplyInput,
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').RecordReplyResult>;
+export function listReports(
+  filter?: import('./owner-gate.js').ListReportsFilter,
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').OwnerReport[]>;
+export function approveReport(
+  reportId: string,
+  approveOptions?: import('./owner-gate.js').ApproveReportOptions,
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').ApproveReportResult>;
+export function dismissReport(
+  reportId: string,
+  dismissOptions?: import('./owner-gate.js').DismissReportOptions,
+  bridgeOptions?: BridgeOptions
+): Promise<import('./owner-gate.js').OwnerReport>;
+
+export {
+  DEFAULT_OWNER_GATE_BUDGETS,
+  DEFAULT_PAIRING_TTL_MS,
+  MAX_PAIRING_FAILED_ATTEMPTS,
+  MAX_PAIRING_TTL_MS,
+  POLICY_FILENAME,
+  VALID_POLICY_MODES,
+  createOwnerGate,
+  estimateTokens,
+  parseOwnerCommand,
+  type AddVerifiedOwnerInput,
+  type ApproveReportOptions,
+  type ApproveReportResult,
+  type BudgetsSummary,
+  type ContactPolicyRecord,
+  type ContactUsageToday,
+  type DismissReportOptions,
+  type HandleInboundInput,
+  type InboundDecision,
+  type ListReportsFilter,
+  type MaxReplyLengthAction,
+  type OwnerCommandKind,
+  type OwnerGateBudgets,
+  type OwnerGateBudgetsInput,
+  type OwnerGateController,
+  type OwnerGateOptions,
+  type OwnerPairingStartOptions,
+  type OwnerPairingStartResult,
+  type OwnerRecord,
+  type OwnerReport,
+  type OwnerReportReason,
+  type OwnerReportStatus,
+  type ParsedOwnerCommand,
+  type PolicyMode,
+  type RecordReplyInput,
+  type RecordReplyResult,
+  type RemainingBudgetSnapshot,
+  type SetContactPolicyInput,
+  type VerifyOwnerPairingInput,
+} from './owner-gate.js';
 
 export const login_start: typeof loginStart;
 export const login_poll: typeof loginPoll;

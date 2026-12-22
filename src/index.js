@@ -55,6 +55,17 @@ import {
   runCommandOnce,
   runWebhookOnce,
 } from './adapters.js';
+import {
+  DEFAULT_OWNER_GATE_BUDGETS,
+  DEFAULT_PAIRING_TTL_MS,
+  MAX_PAIRING_FAILED_ATTEMPTS,
+  MAX_PAIRING_TTL_MS,
+  POLICY_FILENAME,
+  VALID_POLICY_MODES,
+  createOwnerGate,
+  estimateTokens,
+  parseOwnerCommand,
+} from './owner-gate.js';
 
 export {
   AUDIT_FILENAME,
@@ -63,9 +74,15 @@ export {
   DEFAULT_GATEWAY_HOST,
   DEFAULT_GATEWAY_PORT,
   DEFAULT_MAX_BODY_BYTES,
+  DEFAULT_OWNER_GATE_BUDGETS,
+  DEFAULT_PAIRING_TTL_MS,
   DEFAULT_WECOM_API_BASE_URL,
   MANUAL_SEND_NOTE,
+  MAX_PAIRING_FAILED_ATTEMPTS,
+  MAX_PAIRING_TTL_MS,
+  POLICY_FILENAME,
   QUEUE_FILENAME,
+  VALID_POLICY_MODES,
   appendAuditLog,
   buildAdapterMessagePayload,
   buildWecomAppSendRequest,
@@ -75,12 +92,15 @@ export {
   createAssistantQueue,
   createCommandAdapter,
   createGatewayHandler,
+  createOwnerGate,
   createProviderRegistry,
   createWebhookAdapter,
+  estimateTokens,
   forwardProvider,
   getEnvSecretHints,
   ilinkProvider,
   isLoopbackHost,
+  parseOwnerCommand,
   redactSecrets,
   resolveGatewayApiKey,
   resolveWecomConfigInput,
@@ -970,6 +990,12 @@ export function createBridge(options = {}) {
   }
 
   const registry = options.providerRegistry ?? createProviderRegistry();
+  const getExtraSecrets = async () => {
+    const { data: state } = await readStateFile(dataDir);
+    const rawWecom = resolveWecomConfigInput(options.wecom);
+    return [state?.bot_token, rawWecom.corpSecret, rawWecom.webhookUrl];
+  };
+
   const assistantQueue = createAssistantQueue({
     dataDir,
     registry,
@@ -978,11 +1004,18 @@ export function createBridge(options = {}) {
       wecomConfig: options.wecom,
       sendIlinkReply: sendTextReply,
     }),
-    getExtraSecrets: async () => {
-      const { data: state } = await readStateFile(dataDir);
-      const rawWecom = resolveWecomConfigInput(options.wecom);
-      return [state?.bot_token, rawWecom.corpSecret, rawWecom.webhookUrl];
-    },
+    getExtraSecrets,
+  });
+
+  const ownerGateOpts =
+    options.ownerGate && typeof options.ownerGate === 'object' ? options.ownerGate : {};
+  const ownerGate = createOwnerGate({
+    dataDir,
+    assistantQueue,
+    now: options.now ?? ownerGateOpts.now,
+    budgets: ownerGateOpts.budgets ?? options.budgets,
+    verifiedOwnerIds: ownerGateOpts.verifiedOwnerIds ?? options.verifiedOwnerIds,
+    getExtraSecrets,
   });
 
   return {
@@ -1011,6 +1044,28 @@ export function createBridge(options = {}) {
     wecomCheck,
     registerProvider: registry.register,
     listProviders: registry.list,
+
+    // Owner Gate — Owner verification, per-contact policies, inbound/outbound gating & token budgets
+    startOwnerPairing: ownerGate.startOwnerPairing,
+    verifyOwnerPairing: ownerGate.verifyOwnerPairing,
+    addVerifiedOwner: ownerGate.addVerifiedOwner,
+    verifyOwner: ownerGate.verifyOwner,
+    removeOwner: ownerGate.removeOwner,
+    listOwners: ownerGate.listOwners,
+    isVerifiedOwner: ownerGate.isVerifiedOwner,
+    getContactPolicy: ownerGate.getContactPolicy,
+    getPolicy: ownerGate.getPolicy,
+    setContactPolicy: ownerGate.setContactPolicy,
+    setPolicy: ownerGate.setPolicy,
+    listContactPolicies: ownerGate.listContactPolicies,
+    listPolicies: ownerGate.listPolicies,
+    getBudgets: ownerGate.getBudgets,
+    setBudgets: ownerGate.setBudgets,
+    handleInbound: ownerGate.handleInbound,
+    recordReply: ownerGate.recordReply,
+    listReports: ownerGate.listReports,
+    approveReport: ownerGate.approveReport,
+    dismissReport: ownerGate.dismissReport,
   };
 }
 
@@ -1163,8 +1218,12 @@ const standaloneBridges = new Map();
 function getStandaloneBridge(options = {}) {
   if (
     typeof options.fetchImpl === 'function' ||
+    typeof options.now === 'function' ||
     options.wecom !== undefined ||
-    options.providerRegistry !== undefined
+    options.providerRegistry !== undefined ||
+    options.ownerGate !== undefined ||
+    options.budgets !== undefined ||
+    options.verifiedOwnerIds !== undefined
   ) {
     return createBridge(options);
   }
@@ -1266,6 +1325,70 @@ export async function sendApprovedDraft(id, sendOptions = {}, bridgeOptions = {}
 
 export async function wecomCheck(checkOptions = {}, bridgeOptions = {}) {
   return getStandaloneBridge(bridgeOptions).wecomCheck(checkOptions);
+}
+
+export async function startOwnerPairing(pairingOptions = {}, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).startOwnerPairing(pairingOptions);
+}
+
+export async function verifyOwnerPairing(input, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).verifyOwnerPairing(input);
+}
+
+export async function addVerifiedOwner(input, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).addVerifiedOwner(input);
+}
+
+export async function removeOwner(contactId, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).removeOwner(contactId);
+}
+
+export async function listOwners(bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).listOwners();
+}
+
+export async function isVerifiedOwner(contactId, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).isVerifiedOwner(contactId);
+}
+
+export async function getContactPolicy(contactId, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).getContactPolicy(contactId);
+}
+
+export async function setContactPolicy(contactId, spec, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).setContactPolicy(contactId, spec);
+}
+
+export async function listContactPolicies(filter = {}, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).listContactPolicies(filter);
+}
+
+export async function getBudgets(bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).getBudgets();
+}
+
+export async function setBudgets(patch, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).setBudgets(patch);
+}
+
+export async function handleInbound(input, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).handleInbound(input);
+}
+
+export async function recordReply(input, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).recordReply(input);
+}
+
+export async function listReports(filter = {}, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).listReports(filter);
+}
+
+export async function approveReport(reportId, approveOptions = {}, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).approveReport(reportId, approveOptions);
+}
+
+export async function dismissReport(reportId, dismissOptions = {}, bridgeOptions = {}) {
+  return getStandaloneBridge(bridgeOptions).dismissReport(reportId, dismissOptions);
 }
 
 export const login_start = loginStart;
