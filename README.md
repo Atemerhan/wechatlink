@@ -11,13 +11,12 @@
 ### 一条命令快速开始（One-Command Quickstart）
 
 ```bash
-git clone https://github.com/Atemerhan/wechatlink.git && cd wechatlink
-node src/cli.js init
-# 要求 Node.js >= 20，零第三方 npm 依赖（无需 npm install 即可直接运行；全局 link 后可运行 wechatlink init）
+npx wechatlink init
+# 要求 Node.js >= 20。也可以克隆仓库运行：git clone https://github.com/Atemerhan/wechatlink.git && cd wechatlink && node src/cli.js init（零第三方 npm 依赖）
 # 想先在完全离线环境下体验「转发 → AI 拟稿 → 人工审批 → 复制即用文本」？运行：node examples/forward-draft-approve.mjs
 ```
 
-`node src/cli.js init` 三步走完闭环：**`[1/3]`** 终端输出官方扫码授权链接 → **`[2/3]`** 手机微信扫码确认（令牌以 `0600` 权限保存在本地 `~/.wechatlink`） → **`[3/3]`** 向微信里的**机器人联系人**发任意消息，自动收到 `"收到：<消息>"` 回声自检回复。
+`npx wechatlink init` 三步走完闭环：**`[1/3]`** 终端输出官方扫码授权链接 → **`[2/3]`** 手机微信扫码确认（令牌以 `0600` 权限保存在本地 `~/.wechatlink`） → **`[3/3]`** 向微信里的**机器人联系人**发任意消息，自动收到 `"收到：<消息>"` 回声自检回复。
 
 > **没有 VPS？** **模式 A（iLink / ClawBot）纯 HTTPS 通信，无需 VPS**（笔记本一条命令即可跑）；模式 B 常驻宿主方案见 → [**别人没有 VPS 怎么办？ (What if I don't have a VPS?)**](#别人没有-vps-怎么办-what-if-i-dont-have-a-vps)。
 
@@ -61,7 +60,7 @@ node src/cli.js init
   2. **你自己的家中常驻设备**：家里的常驻电脑、**NAS** 或 **树莓派（Raspberry Pi）**。
   3. **任意低价 VPS 的一键 Docker 部署（仅在你想要 VPS 时选配；模式 A 不需要）**：当前仓库**尚无 `Dockerfile`**（现可直接在 VPS 上以零依赖 Node.js `>= 20` 运行；一键 Docker 部署配置已列入路线图 Roadmap）。
 
-> **路径提示**：发布到 npm 前，请将下方 `/ABS/PATH/TO/wechatlink/src/cli.js` 替换为你本地克隆仓库的**绝对路径**；npm 发布后，可将 `"command": "node", "args": ["/ABS/PATH/TO/wechatlink/src/cli.js", "mcp"]` 替换为 `"command": "npx", "args": ["-y", "wechatlink", "mcp"]`。更多协议细节见 [docs/adapters.md](docs/adapters.md)。
+> **路径提示**：已发布到 npm，MCP 配置直接用 `"command": "npx", "args": ["-y", "wechatlink", "mcp"]`；克隆仓库本地运行时把路径换成你本地的 `src/cli.js` 绝对路径。更多协议细节见 [docs/adapters.md](docs/adapters.md)。
 
 ### 1. Claude Code
 
