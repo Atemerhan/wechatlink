@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Docs
+- **README 首屏优化（2026-12-23 更新并入）**：npm / License / Node / GitHub stars 徽章、核心卖点（微信里直接用、模型在云端跑）、实测指标表（事件链唤醒约 1 秒、正式回复约 1 分钟、群聊 `@` 回复与图片识别、陌生人 `report-first`、39/39 离线测试）、A/B 双模式对照表、介绍视频链接（[X](https://x.com/AtemErhanBater/status/2135952244826882408) · [YouTube](https://youtu.be/xFsnpdL_7-M)）、FAQ 新增群聊/图片、persona、媒体生成三问。
+- **新增文档**：[docs/media-generation.md](docs/media-generation.md)（异步媒体生成队列最佳实践：接单入队→后台生成→独立投递、每人配额+全局熔断、有上限缓存池 LRU 不盲删、失败只重试该段、诚实降级）与 [docs/persona.md](docs/persona.md)（行为风格文件方法：长度分级、禁用语、群聊分寸、诚实与隐私红线；安全规则不因风格降级）。
+- 诚实状态表更新至 2026-12-23：群聊与图片实测（模式 B）、npm `wechatlink@0.2.0` 上线与介绍视频发布；模式 A iLink 线仍仅文字。
+
+## [0.2.0] - 2026-12-22
+
 ### Added
 - **Mode B VPS Event-Chain Wake, Anti-Flood & Disk Guard Kit (`examples/alarm-watcher.py`, `examples/disk-guard.py`, `examples/state-poller.mjs`, `examples/systemd/*`, `docs/alarm-watcher.md`, `test/alarm-watcher.test.js`)**:
   - Replaced the deprecated auto-ack watcher (automatic `"收到"` acks removed after live testing) with a zero-dependency event-chain state watcher (`wx events watch --json` → atomic `state.json` containing strictly timestamps & sequence counts, zero message content or `wxid`s).

@@ -2,11 +2,38 @@
 
 # WeChatLink — WeChat for Agents
 
+[![npm version](https://img.shields.io/npm/v/wechatlink.svg)](https://www.npmjs.com/package/wechatlink)
+[![npm downloads](https://img.shields.io/npm/dm/wechatlink.svg)](https://www.npmjs.com/package/wechatlink)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-brightgreen.svg)](https://nodejs.org/)
+[![GitHub stars](https://img.shields.io/github/stars/Atemerhan/wechatlink?style=social)](https://github.com/Atemerhan/wechatlink)
+
+**把 AI Agent 装进微信：在微信里直接用，模型在云端跑，用户不用额外折腾。**
+
 **给 Agent 用的微信 | 零运行时依赖（Zero Runtime Deps）· Node.js >= 20 · 27 MCP Tools · 39/39 Offline Tests**
 
 将微信机器人对话与主人门禁安全助手合二为一的纯原生 Node.js 桥接层（Unified A + B）：
 - **A — 微信内直接与 Agent 对话（Bot Channel）**：通过腾讯 **iLink / ClawBot** 微信扫码绑定专属**机器人联系人**（无密码），在微信聊天窗口内随时与你的 AI Agent 收发消息。
 - **B — 主人门禁个人号助手层（Owner Gate）+ 草稿审批 & 官方企微**：短效单次配对码确认主人身份、陌生人来信先汇报主人（`report-first`）、主人指令控制（回一次 `approve-once` / 有限 `N` 次 `limited` / 永久畅聊 `free-chat`）、防炸 Token 预算熔断；并内建 `forward` 转发拟稿人工审批队列（手动复制粘贴发送）与官方企业微信 **WeCom** 通道。
+
+| 实测指标（维护者自用环境，2026-12-22/23） | 结果 |
+| --- | --- |
+| 事件链唤醒延迟 | 消息到达约 **1 秒**唤醒 Agent |
+| 正式回复延迟 | 约 **1 分钟**（含模型生成） |
+| 群聊 | 可拉进微信群，`@` Agent 触发回复；图片可收可看（模式 B 小号线） |
+| 陌生人来信 | 默认先汇报主人请示（`report-first`），不直接回复 |
+| 离线测试 | **39/39**（`npm test`，不连真实服务器） |
+
+|  | A — 机器人通道 | B — 主人门禁助手 |
+| --- | --- | --- |
+| 你怎么用 | 在微信里跟专属机器人联系人聊天 | Agent 用一个独立备用号值守，你是主人 |
+| 接入 | 腾讯 iLink / ClawBot 扫码，零密码 | 常驻宿主 + Owner Gate 策略层 |
+| 需要 VPS | **不需要**，纯 HTTPS | 需要常驻宿主（家里电脑 / NAS / VPS 均可） |
+| 图片 | 暂不支持（仅文字，见诚实状态表） | 能收图、看图、发图（实测） |
+| 群聊 | 不适用 | 可进群，`@` 回复 |
+
+> 🎬 **介绍视频**：[X](https://x.com/AtemErhanBater/status/2135952244826882408) · [YouTube](https://youtu.be/xFsnpdL_7-M) —— 一条命令扫码、双模式、主人门禁全讲透。
+> 📦 **npm 已上线**：[`wechatlink@0.2.0`](https://www.npmjs.com/package/wechatlink)，一条命令 `npx wechatlink init` 扫码开聊。
 
 ### 一条命令快速开始（One-Command Quickstart）
 
@@ -31,10 +58,12 @@ npx wechatlink init
 | **Webhook / Shell 适配器** | **Webhook**（POST 任意 HTTP 服务）· **Shell `exec`**（对接 Python/任意脚本） | [Webhook](#9-webhook-适配器) · [Shell](#10-shell-命令适配器) | `exec` 已配合真实微信 iLink 实机验证 · `webhook` 离线已测 |
 | **VPS 事件链秒级唤醒套件** | Mode B 常驻宿主（`wx events watch` → 脱敏 `state.json` → 5 秒零 Token 轮询唤醒 + 磁盘告警） | [VPS 事件链唤醒](#12-vps-事件链秒级唤醒与防洪磁盘守护) | 实测唤醒约 1 秒、正式回复约 1 分钟；纯逻辑与轮询离线已测（39/39） |
 
-> **实机与测试状态（Honest Verification Status — 2026-12-22）**
+> **实机与测试状态（Honest Verification Status — 2026-12-23）**
 > - **iLink 真实扫码文本收发已验证（图片暂不支持）**：模块 A 真实腾讯 iLink 微信扫码登录（`loginStart` / `loginPoll`）、入站文本拉取（`pollMessages`）与出站文本回复（`sendTextReply`，经 `exec` 适配器）已于 **2026-12-22** 实机验证通过。2026-12-22 实测确认：**小号主线（Mode B daemon）文字与图片均能收能发**；**iLink / ClawBot 机器人备用线目前只能收发文字，图片看不了也发不了**（本库已在入站归一化中透传非文本项原始元数据 `non_text_items`，但上游 iLink 图片下载/解密规范与出站媒体上传/构造协议在仓库内无实机协议证据，出站仅构造纯文本，详见 [docs/protocol-notes.md](docs/protocol-notes.md#16-media--image-support-status--layer-breakdown-2026-12-22-audit)）。
 > - **全仓离线测试 39/39**：模块 A/B 核心、Owner Gate 门禁策略层、iLink 非文本元数据透传，以及事件链 watcher 防洪/限流/磁盘守卫/5 秒轮询纯逻辑共 **39/39** 离线通过（`npm test`）。
 > - **备用号默认门禁流程 + 事件链唤醒实机运行中（Spare-Account Default Flow & Event-Chain Wake Running Live）**：维护者自用的独立备用号现已按「[**默认推荐流程**](#默认推荐流程--default-recommended-flow)」配合「[**事件链唤醒**](#12-vps-事件链秒级唤醒与防洪磁盘守护)」实机运行（实测唤醒约 1 秒、Agent 正式回复约 1 分钟；主人自己的消息优先立即唤醒并自动回复，陌生人来信限流聚合后在微信内向主人汇报请示审批，**不发自动确认 ack**）——**仍不宣称**面向陌生人的无人值守生产级全自动回复（unattended production full auto-reply to strangers is still **not** claimed）。
+> - **群聊与图片实测（2026-12-22/23）**：模式 B 备用号已实机拉进微信群，`@` Agent 可触发回复；群里发的图片 Agent 能取回并看图回答（先看图、再用图上文字线索查证）。模式 A iLink 机器人备用线仍仅文字——两条线能力不同，勿混淆。
+> - **npm 与介绍视频（2026-12-22/23）**：`wechatlink@0.2.0` 已发布到 [npm](https://www.npmjs.com/package/wechatlink)，`npx wechatlink init` 实测可跑；介绍视频已发布到 [X](https://x.com/AtemErhanBater/status/2135952244826882408) 与 [YouTube](https://youtu.be/xFsnpdL_7-M)。
 > - **尚未实机验证项**：模块 A（iLink 机器人通道）富媒体收发与正在输入状态（typing indicators）、企业微信（WeCom）真实线上接口，以及第三方 AI Agent 宿主的原生实机联调目前仅通过离线 Mock 验证。
 
 > **安全边界声明（必读 / Safety Boundaries）**
@@ -123,7 +152,7 @@ claude mcp add wechatlink -- node /ABS/PATH/TO/wechatlink/src/cli.js mcp
 # 本地克隆目录（当前推荐）：
 grok mcp add wechatlink -- node /ABS/PATH/TO/wechatlink/src/cli.js mcp
 
-# npm 发布后可使用：
+# npm 已上线（wechatlink@0.2.0），也可直接用：
 grok mcp add wechatlink -- npx -y wechatlink mcp
 ```
 
@@ -485,7 +514,7 @@ wechatlink --help                                           # 查看完整命令
 | `WECOM_CORP_ID` / `WECOM_CORP_SECRET` | — | B (WeCom) | 企业微信自建应用 `corpid` 与 `corpsecret`（全程脱敏） |
 | `WECOM_AGENT_ID` / `WECOM_TO_USER` | — | B (WeCom) | 企业微信自建应用数字 `agentid` 与接收成员（如 `alice\|bob`） |
 
-深入文档：[主人门禁 Owner Gate](docs/owner-gate.md) · [秒回警报 Alarm Watcher（VPS 体验优化）](docs/alarm-watcher.md) · [Agent 适配器与 HTTP 网关](docs/adapters.md) · [架构设计](docs/architecture.md) · [协议说明](docs/protocol-notes.md) · [Provider 扩展](docs/providers.md) · [故障排查](docs/troubleshooting.md) · [安全策略](SECURITY.md) · [发布清单](PUBLISH.md)
+深入文档：[主人门禁 Owner Gate](docs/owner-gate.md) · [秒回警报 Alarm Watcher（VPS 体验优化）](docs/alarm-watcher.md) · [Agent 适配器与 HTTP 网关](docs/adapters.md) · [架构设计](docs/architecture.md) · [协议说明](docs/protocol-notes.md) · [Provider 扩展](docs/providers.md) · [故障排查](docs/troubleshooting.md) · [异步媒体生成队列](docs/media-generation.md) · [行为风格 / Persona](docs/persona.md) · [安全策略](SECURITY.md) · [发布清单](PUBLISH.md)
 
 ---
 
@@ -503,6 +532,15 @@ wechatlink --help                                           # 查看完整命令
 **Q4：运行 `npm test` 会连接真实的腾讯、企业微信或第三方 Agent 服务器吗？**
 绝不。`npm test`（当前 **39/39** 用例）100% 基于本地 `127.0.0.1` 临时端口 Mock 服务与临时目录离线运行。
 
+**Q5：能拉进微信群吗？群里发图片它看得懂吗？**
+模式 B 可以：备用号进群后 `@` Agent 触发回复（没被 `@` 时不刷屏，事件链只对 `@` 唤醒）。群图片实测能取回并看图回答。模式 A iLink 机器人线目前仅文字，图片看不了也发不了——这是上游协议证据缺口，不是配置问题。
+
+**Q6：Agent 在微信里说话的风格能改吗？**
+能。把行为风格写成一份 persona 文件（长度、语气、禁用语、群聊分寸、诚实与隐私红线），让 Agent 每轮先读再回复；安全规则（隐私、主人确认、陌生人先汇报）不因风格文件降级。见 [docs/persona.md](docs/persona.md)。
+
+**Q7：让 Agent 在群里生成图片/视频，怎么不把额度刷爆、把磁盘塞满？**
+走异步队列：秒级接单入队 → 后台生成 → 独立投递；每人每日配额 + 全局熔断，生成文件进有上限的缓存池 LRU 清理（绝不盲删），失败只重试失败的那一段、不重新生成。见 [docs/media-generation.md](docs/media-generation.md)。
+
 ---
 
 ## 路线图（Roadmap）
@@ -511,6 +549,7 @@ wechatlink --help                                           # 查看完整命令
 - [x] 模块 B：统一 Provider 接口、`forward` 收件箱/草稿/人工审批/复制即用队列、官方企业微信（WeCom）审批后发送、`0600` 脱敏审计日志
 - [x] Owner Gate 主人门禁与防炸 Token 策略层 + Mode B 事件链唤醒/防洪磁盘守护套件：短效单次配对码、陌生人 `report-first` 汇报、中英文主人指令、每日预算熔断、事件链 `state.json` 秒级唤醒与 `>2GB`/`>85%` 磁盘告警（39/39 离线测试通过；维护者自用备用号已实机运行）
 - [x] 全栈接口：27 工具 MCP stdio Server、Bearer HTTP Gateway、Webhook Adapter、Shell-Command Adapter 与完整 TypeScript 类型声明
+- [x] npm 发布（`wechatlink@0.2.0`，`npx wechatlink init`）与介绍视频（X / YouTube，2026-12-22/23）
 - [ ] 一键 Docker 部署封装（`Dockerfile` / Compose，面向自选低价 VPS 或 NAS 的模式 B 常驻守护进程；模式 A 无需 VPS）
 - [ ] DeepSeek Harness (`dsh`) 原生插件形态适配探索
 - [ ] 支持企业微信官方回调入站事件验签与自动入队（官方回调模式）
@@ -542,7 +581,7 @@ wechatlink --help                                           # 查看完整命令
 
 1. **Module A — Tencent iLink / ClawBot Bot Channel**:
    - **QR scan login only** (never asks for or handles a WeChat password); talks strictly inside your dedicated WeChat **bot contact** chat (`context_token` reply-only, rate-limited, optional sender allowlist).
-   - One-command quickstart with built-in echo self-test: `git clone https://github.com/Atemerhan/wechatlink.git && cd wechatlink && node src/cli.js init`.
+   - One-command quickstart with built-in echo self-test: `npx wechatlink init` (published on [npm](https://www.npmjs.com/package/wechatlink)); intro video on [X](https://x.com/AtemErhanBater/status/2135952244826882408) and [YouTube](https://youtu.be/xFsnpdL_7-M).
 2. **Module B — Owner Gate Personal-Account Assistant Layer, Draft Approval & Official WeCom**:
    - **Owner Gate (`src/owner-gate.js`, shipped — Default Recommended Flow)**: A transport-agnostic policy and anti-token-burn layer sitting in front of whatever transport the operator chooses. In the **default recommended flow**, when someone else messages the agent's WeChat account, the agent never replies directly — it first reports to the owner inside WeChat (sender, original text, suggested reply) and executes the owner's in-WeChat command (`approve once`, `approve N times` / `limited`, `free-chat`, `mute`, `block`, or `reply: <text>`), while the owner's own messages can have auto-reply enabled. Features single-use short-expiry pairing codes (`owner pair` / `owner verify`, never guessing owner from display names), prompt-injection isolation for non-owner text, and per-contact/global daily reply & char/token caps persisted in `0600` `policy.json` + redacted `audit.log`.
    - **Safe `forward` Draft Queue & Official `wecom`**: Zero password login, zero protocol impersonation, zero DLL/Hook injection, and zero UI/OCR automation claims in this library. `forward` produces human-approved **copy-ready text** for manual paste-and-send in WeChat; `wecom` sends via official Enterprise WeChat webhook/app APIs strictly gated behind `APPROVAL_REQUIRED`.
